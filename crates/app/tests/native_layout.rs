@@ -94,7 +94,9 @@ fn check_workbench_controls(window: &WorkbenchWindow) {
     let draft_count = window.get_draft_count();
 
     click(window, width / 2.0, 20.0);
-    key(window, "7");
+    for text in ["z", "q", "z", "q", "7"] {
+        key(window, text);
+    }
     assert_eq!(
         window.get_rows().row_count(),
         count,
@@ -102,7 +104,9 @@ fn check_workbench_controls(window: &WorkbenchWindow) {
     );
     key(window, Key::Return);
     assert!(window.get_rows().row_count() < count, "应过滤可见设置行");
-    key(window, Key::Backspace);
+    for _ in 0..5 {
+        key(window, Key::Backspace);
+    }
     key(window, Key::Return);
     assert_eq!(window.get_rows().row_count(), count, "清空查询后恢复设置行");
 
@@ -122,6 +126,39 @@ fn check_workbench_controls(window: &WorkbenchWindow) {
     click(window, step_right - 84.0, 137.0);
     assert!(window.get_preview_text().contains("menu/page_size\": 7"));
     println!("Search, deployment choice and numeric stepper kept their existing actions");
+}
+
+fn check_catalog_navigation(window: &WorkbenchWindow) {
+    window.invoke_navigate(4);
+    assert!(
+        window.get_rows().row_count() > 150,
+        "全部配置应使用内置字段目录"
+    );
+    let has = |id: &str| window.get_rows().iter().any(|row| row.id == id);
+    assert!(has("engine-002"));
+    assert!(has("squirrel.style/font_face"));
+    assert!(!has("weasel.style/font_face"));
+
+    window.invoke_filter_scope(3);
+    assert!(has("squirrel.style/font_face"));
+    assert!(!has("engine-002"), "平台前端筛选应排除方案字段");
+    window.invoke_filter_scope(0);
+
+    window.invoke_search("每页候选数".into());
+    assert!(has("engine-002"));
+    window.invoke_change_number("engine-002".into(), 8);
+    assert!(window.get_preview_text().contains("menu/page_size\": 8"));
+    window.invoke_search("".into());
+    window.invoke_navigate(3);
+    assert_eq!(window.get_draft_count(), 1);
+    assert!(
+        window
+            .get_rows()
+            .iter()
+            .any(|row| row.id == "menu/page_size" && row.number == 8)
+    );
+    window.invoke_change_number("menu/page_size".into(), 7);
+    println!("Native catalog filtering, Chinese search and shared draft passed");
 }
 
 fn check_modal_dismissal(window: &WorkbenchWindow) {
@@ -226,6 +263,7 @@ fn main() {
                 check_keyboard_routing(&window);
                 check_modal_dismissal(&window);
                 check_workbench_controls(&window);
+                check_catalog_navigation(&window);
                 window.invoke_deploy(0);
                 assert!(!window.get_deploy_enabled());
                 assert!(window.get_task_status().contains("正在校验"));

@@ -71,7 +71,7 @@ impl ConfigTarget {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Scope {
     Global,
     Schema,
@@ -113,6 +113,7 @@ pub enum ConfigError {
     InvalidTarget,
     MissingBaseline(String),
     UnsupportedStorage,
+    InstallationSettingReadOnly(String),
     UnverifiedScope(String),
     MissingInitialSnapshot,
     InvalidUtf8,
@@ -127,6 +128,10 @@ impl fmt::Display for ConfigError {
         match self {
             Self::InvalidTarget => write!(f, "管理目标不一致或方案标识无效"),
             Self::MissingBaseline(name) => write!(f, "文件不在本次读取范围：{name}"),
+            Self::InstallationSettingReadOnly(path) => write!(
+                f,
+                "{path} 属于 installation.yaml 安装信息；前端重新读取和事务恢复尚未验证，暂不支持修改"
+            ),
             Self::UnsupportedStorage => write!(f, "当前前端存储需要专用适配器"),
             Self::UnverifiedScope(name) => write!(f, "试编译未覆盖此配置文件：{name}"),
             Self::MissingInitialSnapshot => write!(f, "当前目标没有初始备份"),
@@ -162,6 +167,7 @@ impl From<io::Error> for ConfigError {
     }
 }
 
+#[derive(Clone)]
 pub struct ChangePlan {
     target: ConfigTarget,
     baseline: BTreeMap<String, Option<Vec<u8>>>,
@@ -237,6 +243,7 @@ impl ChangePlan {
     }
 
     fn source(&self, scope: Scope, field: &Field) -> Result<ValueSource, ConfigError> {
+        Self::check_field(field)?;
         let file = self.file_for(scope)?;
         if let Some(value) = self.value_in(&file, field)? {
             return Ok(ValueSource::Explicit { file, value });
@@ -260,12 +267,21 @@ impl ChangePlan {
         }
     }
 
+    // 安装信息由部署和同步层读取，不能通过方案或前端补丁建立同名覆盖。
+    fn check_field(field: &Field) -> Result<(), ConfigError> {
+        if matches!(field.path.as_str(), "sync_dir" | "backup_config_files") {
+            return Err(ConfigError::InstallationSettingReadOnly(field.path.clone()));
+        }
+        Ok(())
+    }
+
     pub fn edit(
         &mut self,
         scope: Scope,
         field: &Field,
         action: &PatchEdit,
     ) -> Result<(), ConfigError> {
+        Self::check_field(field)?;
         let file = self.file_for(scope)?;
         self.edit_overlay(&file, &field.path, action)
     }
@@ -505,6 +521,76 @@ mod tests {
             ChangePlan::capture(&foreign, target, &names),
             Err(ConfigError::InvalidTarget)
         ));
+    }
+
+    #[test]
+    fn installation_settings_are_read_only_without_changing_other_drafts() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("user");
+        fs::create_dir(&root).unwrap();
+        let original =
+            b"# preserve comment\npatch:\n  menu/page_size: 5\n  custom/unknown: 'keep'\n";
+        fs::write(root.join("default.custom.yaml"), original).unwrap();
+        let installation = b"# installation\nsync_dir: 'existing'\nbackup_config_files: false\n";
+        fs::write(root.join("installation.yaml"), installation).unwrap();
+        let store = Store::open(&root, fixture.path().join("state")).unwrap();
+        let target = ConfigTarget::new(&store, Frontend::Squirrel, "sample", "test").unwrap();
+        let names = vec![
+            "default.custom.yaml".into(),
+            "sample.custom.yaml".into(),
+            "squirrel.custom.yaml".into(),
+        ];
+        let mut plan = ChangePlan::capture(&store, target, &names).unwrap();
+        plan.edit(
+            Scope::Schema,
+            &field("menu/page_size", "menu", true),
+            &PatchEdit::Set(ConfigValue::Integer(7)),
+        )
+        .unwrap();
+        let before: Vec<_> = plan.preview().map(|c| (c.file, c.after)).collect();
+        for path in ["sync_dir", "backup_config_files"] {
+            for scope in [Scope::Global, Scope::Schema, Scope::Frontend] {
+                let setting = field(path, "installation", false);
+                assert!(
+                    matches!(plan.inspect(scope, &setting, None).source, ValueSource::ReadOnly(reason) if reason.contains("installation.yaml"))
+                );
+                for action in [
+                    PatchEdit::Set(ConfigValue::String("new".into())),
+                    PatchEdit::Inherit,
+                ] {
+                    assert!(matches!(
+                        plan.edit(scope, &setting, &action),
+                        Err(ConfigError::InstallationSettingReadOnly(found)) if found == path
+                    ));
+                }
+            }
+        }
+        assert_eq!(
+            plan.preview()
+                .map(|c| (c.file, c.after))
+                .collect::<Vec<_>>(),
+            before
+        );
+        assert_eq!(
+            fs::read(root.join("default.custom.yaml")).unwrap(),
+            original
+        );
+        assert_eq!(
+            fs::read(root.join("installation.yaml")).unwrap(),
+            installation
+        );
+        assert!(!root.join("sample.custom.yaml").exists());
+        assert!(!root.join("squirrel.custom.yaml").exists());
+
+        // 自定义组件的嵌套同名键继续遵循既有补丁编辑规则。
+        for path in ["custom/sync_dir", "custom/backup_config_files"] {
+            plan.edit(
+                Scope::Schema,
+                &field(path, "custom", false),
+                &PatchEdit::Set(ConfigValue::Bool(false)),
+            )
+            .unwrap();
+        }
     }
 
     #[test]

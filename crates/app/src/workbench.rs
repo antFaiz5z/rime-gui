@@ -1,5 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
+mod catalog;
+
 use rime_gui_core::{
     TargetState,
     config::{ChangePlan, ConfigTarget, Field, Frontend, Scope},
@@ -13,6 +15,8 @@ pub struct Workbench {
     pub page: i32,
     pub section: i32,
     pub query: String,
+    scope_filter: Option<Scope>,
+    candidate_scope: Scope,
     collapsed: std::collections::BTreeSet<String>,
     list_example: Vec<String>,
     pub status: String,
@@ -21,14 +25,19 @@ pub struct Workbench {
     sample: Option<Sample>,
     busy: bool,
 }
+type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
+
 struct Sample {
     _fixture: tempfile::TempDir,
     store: Store,
     target: ConfigTarget,
+    baseline: Option<ChangePlan>,
     plan: Option<ChangePlan>,
     deployments: DeploymentBook,
     sources: BTreeMap<String, String>,
-    edits: BTreeMap<String, ConfigValue>,
+    edits: DraftEdits,
+    undo: Vec<DraftEdits>,
+    redo: Vec<DraftEdits>,
 }
 const NAMES: [&str; 2] = ["default.custom.yaml", "synthetic.custom.yaml"];
 fn names() -> Vec<String> {
@@ -59,9 +68,12 @@ impl Workbench {
                 _fixture: fixture,
                 store,
                 target,
+                baseline: Some(plan.clone()),
                 plan: Some(plan),
                 deployments: DeploymentBook::default(),
                 edits: BTreeMap::new(),
+                undo: Vec::new(),
+                redo: Vec::new(),
                 sources: BTreeMap::from([(
                     "synthetic.schema.yaml".into(),
                     "schema:\n  schema_id: synthetic\n  name: Workbench\nmenu:\n  page_size: 5\n"
@@ -75,6 +87,8 @@ impl Workbench {
             page: 3,
             section: 0,
             query: String::new(),
+            scope_filter: None,
+            candidate_scope: Scope::Schema,
             collapsed: Default::default(),
             list_example: vec!["匹配规则".into(), "转换规则".into()],
             status: if sample_mode {
@@ -130,23 +144,126 @@ impl Workbench {
             .as_ref()
             .map_or(0, |sample| sample.edits.len() as i32)
     }
-    pub fn edit(&mut self, path: &str, value: ConfigValue) {
-        let result = self
-            .sample
-            .as_mut()
-            .and_then(|s| s.plan.as_mut())
-            .map(|p| p.edit(Scope::Schema, &field(path), &PatchEdit::Set(value.clone())));
-        match result {
-            Some(Ok(())) => {
-                self.sample
-                    .as_mut()
-                    .unwrap()
-                    .edits
-                    .insert(path.into(), value);
-                self.status = "草稿未生效".into();
+    fn setting_for_edit(&self, id: &str) -> Option<(Scope, Field)> {
+        if let Some(setting) = catalog::metadata(id) {
+            let scope = catalog::writable_scope(setting)?;
+            return Some((
+                self.write_scope(&setting.path, scope),
+                catalog::field(setting),
+            ));
+        }
+        match id {
+            "menu/page_size" => Some((self.candidate_scope, field(id))),
+            "menu/cycle" => Some((Scope::Schema, field("menu/page_down_cycle"))),
+            "style/theme" => Some((Scope::Schema, field(id))),
+            _ => None,
+        }
+    }
+
+    fn write_scope(&self, path: &str, original: Scope) -> Scope {
+        if path == "menu/page_size" {
+            self.candidate_scope
+        } else {
+            original
+        }
+    }
+
+    pub fn edit(&mut self, id: &str, value: ConfigValue) {
+        let Some((scope, field)) = self.setting_for_edit(id) else {
+            self.status = "此字段在当前目标上不可写".into();
+            return;
+        };
+        if field.path == "menu/page_size" && !matches!(value, ConfigValue::Integer(1..=10)) {
+            self.status = "每页候选数应为 1 到 10 的整数".into();
+            return;
+        }
+        self.edit_scoped(scope, &field, PatchEdit::Set(value));
+    }
+
+    fn restore_inheritance(&mut self, id: &str) {
+        if let Some((Scope::Schema, field)) = self.setting_for_edit(id)
+            && field.inherits_global
+        {
+            self.edit_scoped(Scope::Schema, &field, PatchEdit::Inherit);
+        }
+    }
+
+    fn edit_scoped(&mut self, scope: Scope, field: &Field, action: PatchEdit) {
+        use rime_gui_core::config::ValueSource;
+        let Some(sample) = self.sample.as_mut() else {
+            self.status = "请先选择并验证管理目标".into();
+            return;
+        };
+        let Some(base) = sample.baseline.as_ref() else {
+            self.status = "请重新读取隔离配置后编辑".into();
+            return;
+        };
+        let key = (scope, field.path.clone());
+        let baseline = base.inspect(scope, field, None).source;
+        let unchanged = match (&baseline, &action) {
+            (ValueSource::Explicit { value, .. }, PatchEdit::Set(new)) => value == new,
+            (ValueSource::Inherited { .. } | ValueSource::Unset, PatchEdit::Inherit) => true,
+            _ => false,
+        };
+        let mut edits = sample.edits.clone();
+        if unchanged {
+            edits.remove(&key);
+        } else {
+            edits.insert(key, action);
+        }
+        if edits == sample.edits {
+            return;
+        }
+        match sample.install_drafts(edits) {
+            Ok(previous) => {
+                sample.undo.push(previous);
+                sample.redo.clear();
+                self.status = draft_status(&sample.edits).into();
             }
-            Some(Err(e)) => self.status = e.to_string(),
-            None => self.status = "请先选择并验证管理目标".into(),
+            Err(error) => self.status = error,
+        }
+    }
+
+    fn transfer_history(&mut self, redo: bool) {
+        let Some(sample) = self.sample.as_mut() else {
+            return;
+        };
+        let next = if redo {
+            sample.redo.last()
+        } else {
+            sample.undo.last()
+        };
+        let Some(next) = next.cloned() else { return };
+        match sample.install_drafts(next) {
+            Ok(previous) => {
+                if redo {
+                    sample.redo.pop();
+                    sample.undo.push(previous);
+                } else {
+                    sample.undo.pop();
+                    sample.redo.push(previous);
+                }
+                self.status = draft_status(&sample.edits).into();
+            }
+            Err(error) => self.status = error,
+        }
+    }
+
+    fn choose_option(&mut self, id: &str, index: i32) {
+        let value = usize::try_from(index).ok().and_then(|index| {
+            if let Some(setting) = catalog::metadata(id) {
+                let catalog = rime_gui_core::settings_catalog::Catalog::bundled();
+                catalog.options(id).get(index)?.typed_value(setting)
+            } else if id == "style/theme" {
+                Some(ConfigValue::String(
+                    ["system", "light", "dark"].get(index)?.to_string(),
+                ))
+            } else {
+                None
+            }
+        });
+        if let Some(value) = value {
+            self.edit(id, value);
         }
     }
     pub fn deploy(&mut self, action: i32) {
@@ -171,7 +288,7 @@ impl Workbench {
                 EngineCompiler::new(binary.into(), identity.clone(), Duration::from_secs(5))
                     .map_err(|e| e.to_string())?;
             if action != 2 {
-                let plan = sample.plan.take().ok_or("没有可用的配置计划")?;
+                let plan = sample.plan.clone().ok_or("没有可用的配置计划")?;
                 let valid = plan
                     .try_compile(&compiler, &identity, &sample.sources)
                     .map_err(|e| e.to_string())?;
@@ -180,6 +297,14 @@ impl Workbench {
                     .apply(&sample.store, valid)
                     .map_err(|e| e.to_string())?;
                 sample.edits.clear();
+                sample.undo.clear();
+                sample.redo.clear();
+                sample.plan = None;
+                sample.baseline = None;
+                let fresh = ChangePlan::capture(&sample.store, sample.target.clone(), &names())
+                    .map_err(|error| format!("配置已保存，重新读取失败：{error}"))?;
+                sample.baseline = Some(fresh.clone());
+                sample.plan = Some(fresh);
             }
             if action != 1 {
                 struct Accepted;
@@ -195,14 +320,6 @@ impl Workbench {
             }
             Ok(())
         })();
-        if sample.plan.is_none() {
-            sample.plan = ChangePlan::capture(&sample.store, sample.target.clone(), &names()).ok();
-            if let Some(plan) = sample.plan.as_mut() {
-                for (path, value) in &sample.edits {
-                    let _ = plan.edit(Scope::Schema, &field(path), &PatchEdit::Set(value.clone()));
-                }
-            }
-        }
         self.status = match result {
             Ok(()) => {
                 if action == 1 {
@@ -214,6 +331,26 @@ impl Workbench {
             Err(e) => e,
         };
         self.history.push(self.status.clone());
+    }
+}
+
+impl Sample {
+    fn install_drafts(&mut self, edits: DraftEdits) -> Result<DraftEdits, String> {
+        let mut plan = self.baseline.clone().ok_or("需要重新读取当前配置")?;
+        for ((scope, path), action) in &edits {
+            plan.edit(*scope, &field(path), action)
+                .map_err(|error| error.to_string())?;
+        }
+        self.plan = Some(plan);
+        Ok(std::mem::replace(&mut self.edits, edits))
+    }
+}
+
+fn draft_status(edits: &DraftEdits) -> &'static str {
+    if edits.is_empty() {
+        "没有待应用草稿"
+    } else {
+        "草稿未生效"
     }
 }
 
@@ -241,6 +378,9 @@ fn row(
         value: value.into(),
         number: 5,
         checked: false,
+        has_value: false,
+        scope_choice: -1,
+        can_inherit: false,
         expanded: true,
         editable,
         options: ModelRc::default(),
@@ -268,15 +408,60 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     );
     window.set_sample_mode(state.sample_mode());
     window.set_has_selection(state.sample_mode() || state.directory.is_some());
-    window.set_can_retry(state.state() == TargetState::Unavailable);
+    window.set_can_retry(
+        state.state() == TargetState::Unavailable
+            || state
+                .sample
+                .as_ref()
+                .is_some_and(|sample| sample.plan.is_none()),
+    );
     window.set_draft_count(state.draft_count());
     window.set_preview_text(state.preview().into());
     window.set_task_status(state.status.as_str().into());
     window.set_history_text(state.history.join("\n").into());
-    window.set_deploy_enabled(state.sample_mode() && !state.busy);
-    if state.busy {
-        return;
-    }
+    let can_apply = state
+        .sample
+        .as_ref()
+        .is_some_and(|sample| sample.plan.is_some());
+    window.set_deploy_enabled(can_apply);
+    window.set_can_undo(
+        state
+            .sample
+            .as_ref()
+            .is_some_and(|sample| !sample.undo.is_empty()),
+    );
+    window.set_can_redo(
+        state
+            .sample
+            .as_ref()
+            .is_some_and(|sample| !sample.redo.is_empty()),
+    );
+    window.set_search_active(!state.query.is_empty());
+    window.set_scope_index(match state.scope_filter {
+        None => 0,
+        Some(Scope::Global) => 1,
+        Some(Scope::Schema) => 2,
+        Some(Scope::Frontend) => 3,
+    });
+    let all = state.page == 4 || !state.query.is_empty();
+    let mut rows = if all {
+        catalog::rows(state)
+    } else {
+        common_rows(state)
+    };
+    update_row_values(&mut rows, state);
+    let mut collapsed_depth = None;
+    rows.retain(|row| {
+        if collapsed_depth.is_some_and(|depth| row.depth > depth) {
+            return false;
+        }
+        collapsed_depth = (row.kind == "group" && !row.expanded).then_some(row.depth);
+        true
+    });
+    window.set_rows(Rc::new(VecModel::from(rows)).into());
+}
+
+fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
     let enabled = state.sample_mode();
     let mut rows = vec![
         row("menu", "候选菜单", "menu", "group", "", "", false),
@@ -292,7 +477,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         row(
             "menu/cycle",
             "循环翻页",
-            "menu/cycle",
+            "menu/page_down_cycle",
             "bool",
             "false",
             "未设置",
@@ -309,13 +494,13 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             enabled,
         ),
         row(
-            "style/font_face",
+            "squirrel.style/font_face",
             "候选字体",
             "style/font_face",
-            "text",
-            "",
-            "未设置",
-            enabled,
+            "readonly",
+            "未确认",
+            "只读",
+            false,
         ),
         row(
             "schema/name",
@@ -355,72 +540,131 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         "深色".into(),
     ]))
     .into();
-    if let Some(sample) = state.sample.as_ref()
-        && let Some(plan) = sample.plan.as_ref()
-    {
-        use rime_gui_core::config::ValueSource;
-        for row in rows.iter_mut().filter(|r| r.kind != "group") {
-            let current = plan.inspect(Scope::Schema, &field(row.path.as_str()), None);
-
-            let value = match current.source {
-                ValueSource::Explicit { value, .. } => {
-                    row.status = "本级覆盖".into();
-                    Some(value)
-                }
-                ValueSource::Inherited { value, .. } => Some(value),
-                _ => None,
-            };
-            if let Some(value) = value {
-                match value {
-                    ConfigValue::Integer(n) => {
-                        row.number = n as i32;
-                        row.value = n.to_string().into();
-                    }
-                    ConfigValue::Bool(v) => {
-                        row.checked = v;
-                        row.value = v.to_string().into();
-                    }
-                    ConfigValue::String(s) => {
-                        row.option_index = ["system", "light", "dark"]
-                            .iter()
-                            .position(|v| *v == s)
-                            .unwrap_or(0) as i32;
-                        row.value = s.into();
-                    }
-                    _ => {}
-                }
+    if state.section > 0 {
+        let groups = match state.section {
+            1 => &["menu"][..],
+            2 => &["menu", "appearance"],
+            3 => &["appearance"],
+            _ => &[],
+        };
+        let mut keep = false;
+        rows.retain(|row| {
+            if row.kind == "group" {
+                keep = groups.contains(&row.id.as_str());
             }
-            if sample.edits.contains_key(row.path.as_str()) {
-                row.status = "待修改".into();
-            }
-        }
-    }
-    for row in &mut rows {
-        if row.kind == "group" {
-            row.expanded = !state.collapsed.contains(row.id.as_str());
-        }
-    }
-    for row in &mut rows {
-        if row.id == "model" {
-            row.depth = 1;
-        } else if row.id == "grammar/language" {
-            row.depth = 2;
-        }
-    }
-    let mut collapsed_depth = None;
-    rows.retain(|row| {
-        if collapsed_depth.is_some_and(|depth| row.depth > depth) {
-            return false;
-        }
-        collapsed_depth = (row.kind == "group" && !row.expanded).then_some(row.depth);
-        true
-    });
-    if !state.query.is_empty() {
-        rows.retain(|r| {
-            r.kind == "group" || r.title.contains(&state.query) || r.path.contains(&state.query)
+            keep
         });
     }
-    window.set_rows(Rc::new(VecModel::from(rows)).into());
+    rows
+}
+
+fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
+    use rime_gui_core::{config::ValueSource, settings_catalog::Catalog};
+    for row in rows {
+        if row.kind == "group" {
+            row.expanded = !state.collapsed.contains(row.id.as_str());
+            row.depth = 0;
+            continue;
+        }
+        if row.id == "grammar/language" {
+            row.depth = 2;
+        }
+        let Some(sample) = state.sample.as_ref() else {
+            continue;
+        };
+        let Some(plan) = sample.plan.as_ref() else {
+            row.editable = false;
+            row.status = "只读 · 需重读".into();
+            continue;
+        };
+        let setting = catalog::metadata(&row.id);
+        let scope = state.write_scope(
+            &row.path,
+            setting
+                .and_then(|metadata| metadata.editing_scope())
+                .unwrap_or(Scope::Schema),
+        );
+        if row.path == "menu/page_size" && row.editable {
+            row.scope_choice = if scope == Scope::Global { 0 } else { 1 };
+        }
+        let field = setting.map_or_else(|| field(&row.path), catalog::field);
+        if scope == Scope::Frontend && !row.editable {
+            continue;
+        }
+        let source = plan
+            .inspect(scope, &field, sample.deployments.confirmed(&sample.target))
+            .source;
+        let value = match source {
+            ValueSource::Explicit { value, .. } => {
+                row.can_inherit = row.editable && scope == Scope::Schema && field.inherits_global;
+                if row.editable {
+                    row.status = "本级覆盖".into();
+                }
+                Some(value)
+            }
+            ValueSource::Inherited { value, .. } => {
+                if row.editable {
+                    row.status = "继承".into();
+                }
+                Some(value)
+            }
+            ValueSource::ReadOnly(reason) if setting.is_some() => {
+                row.editable = false;
+                row.kind = "readonly".into();
+                row.status = "只读".into();
+                row.description = reason.into();
+                None
+            }
+            _ => None,
+        };
+        if let Some(value) = value {
+            row.has_value = true;
+            let wrong_type = match row.kind.as_str() {
+                "number" => !matches!(value, ConfigValue::Integer(_)),
+                "bool" => !matches!(value, ConfigValue::Bool(_)),
+                "text" => !matches!(value, ConfigValue::String(_)),
+                _ => false,
+            };
+            if wrong_type {
+                row.editable = false;
+                row.status = "只读 · 保留原值".into();
+            }
+            match &value {
+                ConfigValue::Integer(n) => {
+                    row.number = (*n).try_into().unwrap_or_default();
+                    row.value = n.to_string().into();
+                    if i32::try_from(*n).is_err() {
+                        row.editable = false;
+                        row.status = "只读 · 超出输入范围".into();
+                    }
+                }
+                ConfigValue::Bool(v) => {
+                    row.checked = *v;
+                    row.value = v.to_string().into();
+                }
+                ConfigValue::String(s) => row.value = s.as_str().into(),
+                ConfigValue::EmptyList => row.value = "[]".into(),
+                ConfigValue::EmptyMap => row.value = "{}".into(),
+            }
+            if row.kind == "enum" {
+                let index = setting
+                    .and_then(|metadata| Catalog::bundled().selected_option(metadata, &value))
+                    .or_else(|| {
+                        (row.id == "style/theme")
+                            .then(|| {
+                                ["system", "light", "dark"]
+                                    .iter()
+                                    .position(|raw| *raw == row.value.as_str())
+                            })
+                            .flatten()
+                    });
+                row.option_index = index.map_or(-1, |index| index as i32);
+            }
+        }
+        if sample.edits.contains_key(&(scope, field.path)) {
+            row.status = "待修改".into();
+        }
+    }
 }
 
 pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
@@ -455,9 +699,54 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
     handler!(
         on_search,
         |s: &mut Workbench, value: slint::SharedString| {
-            s.query = value.to_string();
+            s.query = value.trim().to_owned();
         }
     );
+    handler!(on_filter_scope, |s: &mut Workbench, index: i32| {
+        s.scope_filter = match index {
+            1 => Some(Scope::Global),
+            2 => Some(Scope::Schema),
+            3 => Some(Scope::Frontend),
+            _ => None,
+        };
+    });
+    handler!(on_candidate_write_scope, |s: &mut Workbench, index: i32| {
+        if !s.busy {
+            s.candidate_scope = if index == 0 {
+                Scope::Global
+            } else {
+                Scope::Schema
+            };
+        }
+    });
+    handler!(
+        on_restore_inheritance,
+        |s: &mut Workbench, id: slint::SharedString| {
+            s.restore_inheritance(&id);
+        }
+    );
+    window.on_draft_undo({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move || {
+            let mut state = shared.borrow_mut();
+            state.transfer_history(false);
+            if let Some(window) = weak.upgrade() {
+                render(&window, &state);
+            }
+        }
+    });
+    window.on_draft_redo({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move || {
+            let mut state = shared.borrow_mut();
+            state.transfer_history(true);
+            if let Some(window) = weak.upgrade() {
+                render(&window, &state);
+            }
+        }
+    });
     {
         let weak = window.as_weak();
         let shared = state.clone();
@@ -493,6 +782,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
                     page: 3,
                     section: 0,
                     query: String::new(),
+                    scope_filter: None,
+                    candidate_scope: Scope::Schema,
                     collapsed: Default::default(),
                     list_example: Vec::new(),
                     status: String::new(),
@@ -542,10 +833,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let shared = state.clone();
         window.on_select_option(move |id, value| {
             let mut state = shared.borrow_mut();
-            let raw = ["system", "light", "dark"]
-                .get(value as usize)
-                .unwrap_or(&"system");
-            state.edit(&id, ConfigValue::String((*raw).into()));
+            state.choose_option(&id, value);
             if let Some(w) = weak.upgrade() {
                 render(&w, &state);
             }
@@ -590,8 +878,13 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         window.on_inspect_field(move |id| {
             if let Some(w) = weak.upgrade() {
-                w.set_inspector_title(id.clone());
-                w.set_inspector_description("当前字段的来源、作用域及补丁".into());
+                if let Some(setting) = catalog::metadata(&id) {
+                    w.set_inspector_title(setting.label.as_str().into());
+                    w.set_inspector_description(catalog::inspector_details(setting).into());
+                } else {
+                    w.set_inspector_title(id.clone());
+                    w.set_inspector_description("当前字段的来源、作用域及补丁".into());
+                }
                 w.set_inspector_open(true);
             }
         });
@@ -616,8 +909,21 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_retry(move || {
+            let mut state = shared.borrow_mut();
+            if let Some(sample) = state.sample.as_mut()
+                && sample.plan.is_none()
+            {
+                match ChangePlan::capture(&sample.store, sample.target.clone(), &names()) {
+                    Ok(fresh) => {
+                        sample.baseline = Some(fresh.clone());
+                        sample.plan = Some(fresh);
+                        state.status = "已重新读取隔离配置".into();
+                    }
+                    Err(error) => state.status = error.to_string(),
+                }
+            }
             if let Some(w) = weak.upgrade() {
-                render(&w, &shared.borrow());
+                render(&w, &state);
             }
         });
     }
@@ -684,6 +990,167 @@ mod tests {
     }
 
     #[test]
+    fn catalog_search_and_common_rows_share_the_same_draft() {
+        let mut state = Workbench::new(None, true).unwrap();
+        state.edit("menu/page_size", ConfigValue::Integer(7));
+        state.edit("engine-002", ConfigValue::Integer(8));
+        assert_eq!(state.draft_count(), 1);
+        let mut common = common_rows(&state);
+        update_row_values(&mut common, &state);
+        let current = common
+            .iter()
+            .find(|row| row.id == "menu/page_size")
+            .unwrap();
+        assert_eq!(current.number, 8);
+
+        state.query = "menu/page_size".into();
+        let mut found = catalog::rows(&state);
+        update_row_values(&mut found, &state);
+        let current = found.iter().find(|row| row.id == "engine-002").unwrap();
+        assert_eq!(current.number, 8);
+        assert_eq!(current.status, "待修改");
+
+        state.query.clear();
+        state.scope_filter = Some(Scope::Frontend);
+        let frontend = catalog::rows(&state);
+        assert!(
+            frontend
+                .iter()
+                .any(|row| row.id == "squirrel.style/font_face")
+        );
+        assert!(frontend.iter().all(|row| !row.editable));
+        assert!(!frontend.iter().any(|row| row.id.starts_with("weasel.")));
+    }
+
+    #[test]
+    fn restoring_one_draft_keeps_other_dirty_fields() {
+        let mut state = Workbench::new(None, true).unwrap();
+        state.candidate_scope = Scope::Global;
+        state.edit("menu/page_size", ConfigValue::Integer(6));
+        state.edit("menu/cycle", ConfigValue::Bool(false));
+        assert_eq!(state.draft_count(), 2);
+        state.edit("menu/page_size", ConfigValue::Integer(5));
+        assert_eq!(state.draft_count(), 1);
+        assert!(!state.preview().contains("page_size"));
+        assert!(state.preview().contains("false"));
+        state.transfer_history(false);
+        assert_eq!(state.draft_count(), 2);
+        assert!(state.preview().contains("page_size"));
+        state.transfer_history(true);
+        assert_eq!(state.draft_count(), 1);
+    }
+
+    #[test]
+    fn two_layers_restore_inheritance_without_changing_confirmed_value() {
+        use rime_gui_core::config::{EffectiveValue, ValueSource};
+        let Some(executable) = std::env::var_os("RIME_GUI_TEST_DEPLOYER") else {
+            return;
+        };
+        let identity = EngineIdentity {
+            version: std::env::var("RIME_GUI_TEST_ENGINE_VERSION").unwrap(),
+            modules: Vec::new(),
+        };
+        let compiler =
+            EngineCompiler::new(executable.into(), identity.clone(), Duration::from_secs(6))
+                .unwrap();
+        let mut state = Workbench::new(None, true).unwrap();
+        let sample = state.sample.as_mut().unwrap();
+        let schema_path = sample.store.root().join(NAMES[1]);
+        let original = b"# local override\npatch:\n  menu/page_size: 5\n  custom/unknown: 'keep'\n";
+        std::fs::write(&schema_path, original).unwrap();
+        sample
+            .sources
+            .insert("default.yaml".into(), "menu:\n  page_size: 5\n".into());
+        sample.sources.insert("synthetic.schema.yaml".into(),
+            "schema:\n  schema_id: synthetic\n  name: Workbench\nmenu:\n  __include: default:/menu\n".into());
+        let initial = ChangePlan::capture(&sample.store, sample.target.clone(), &names()).unwrap();
+        sample.baseline = Some(initial.clone());
+        sample.plan = Some(initial.clone());
+        let validated = initial
+            .try_compile(&compiler, &identity, &sample.sources)
+            .unwrap();
+        let observed_yaml = validated.preview().compiled_yaml.clone();
+        sample.deployments.apply(&sample.store, validated).unwrap();
+        struct Confirmed(Option<String>);
+        impl DeploymentAdapter for Confirmed {
+            fn request(&mut self, _: &DeploymentTicket) -> DeploymentResult {
+                DeploymentResult::Confirmed {
+                    observed_yaml: self.0.take().unwrap(),
+                }
+            }
+        }
+        sample
+            .deployments
+            .request_saved(
+                &sample.store,
+                &sample.target,
+                &mut Confirmed(Some(observed_yaml)),
+            )
+            .unwrap();
+
+        state.candidate_scope = Scope::Global;
+        state.edit("menu/page_size", ConfigValue::Integer(6));
+        state.candidate_scope = Scope::Schema;
+        state.edit("engine-002", ConfigValue::Integer(7));
+        assert_eq!(state.draft_count(), 2);
+        state.transfer_history(false);
+        assert_eq!(state.draft_count(), 1);
+        state.restore_inheritance("engine-002");
+
+        let sample = state.sample.as_ref().unwrap();
+        let field = field("menu/page_size");
+        let plan = sample.plan.as_ref().unwrap();
+        let inspected = plan.inspect(
+            Scope::Schema,
+            &field,
+            sample.deployments.confirmed(&sample.target),
+        );
+        assert!(matches!(
+            inspected.source,
+            ValueSource::Inherited {
+                value: ConfigValue::Integer(6),
+                ..
+            }
+        ));
+        assert_eq!(
+            inspected.effective,
+            EffectiveValue::Confirmed(Some(ConfigValue::Integer(5)))
+        );
+        assert_eq!(std::fs::read(&schema_path).unwrap(), original);
+        let adjusted = plan
+            .clone()
+            .try_compile(&compiler, &identity, &sample.sources)
+            .unwrap();
+        assert_eq!(
+            rime_gui_core::config_yaml::compiled_value(
+                &adjusted.preview().compiled_yaml,
+                &field.path
+            )
+            .unwrap(),
+            Some(ConfigValue::Integer(6))
+        );
+        let schema_patch = plan.bytes(NAMES[1]).unwrap().unwrap();
+        assert_eq!(
+            schema_patch,
+            b"# local override\npatch:\n  custom/unknown: 'keep'\n"
+        );
+    }
+
+    #[test]
+    fn unknown_enum_stays_raw_and_out_of_range_selection_does_not_write() {
+        let mut state = Workbench::new(None, true).unwrap();
+        state.edit("style/theme", ConfigValue::String("future-theme".into()));
+        let preview = state.preview();
+        state.choose_option("style/theme", 999);
+        assert_eq!(state.preview(), preview);
+        let mut common = common_rows(&state);
+        update_row_values(&mut common, &state);
+        let appearance = common.iter().find(|row| row.id == "style/theme").unwrap();
+        assert_eq!(appearance.option_index, -1);
+        assert_eq!(appearance.value, "future-theme");
+    }
+
+    #[test]
     fn sample_submit_uses_transactions_and_does_not_confirm_simulated_deployment() {
         if std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_none() {
             return;
@@ -713,6 +1180,9 @@ mod tests {
         state.deploy(0);
         assert!(state.status.starts_with("发现外部修改"), "{}", state.status);
         assert_eq!(state.draft_count(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
+        state.deploy(0);
+        assert!(state.status.starts_with("发现外部修改"), "{}", state.status);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
     }
 

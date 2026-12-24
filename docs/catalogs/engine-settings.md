@@ -382,8 +382,8 @@
 
 | 路径/模板 | 类型 | 用途与控件 | 依赖及语义 | 源码 |
 |---|---|---|---|---|
-| `sync_dir` | string path | Rime 同步目录；目录选择 | 用户 installation.yaml；安装信息更新与同步器；需要平台目录和事务适配；真实引擎设置；缺失使用用户目录/sync；不是 GUI 自动云同步服务 | [读取点](https://github.com/rime/librime/blob/d7292702c7177d080fca037bb372146c5fb4df5b/src/rime/lever/deployment_tasks.cc#L106-L120) |
-| `backup_config_files` | boolean | 同步时备份配置文件；开关 | 用户 installation.yaml；安装信息更新与同步器；需要平台目录和事务适配；真实设置；不替代 GUI 事务备份；默认值和调用链需产品适配核验 | [读取点](https://github.com/rime/librime/blob/d7292702c7177d080fca037bb372146c5fb4df5b/src/rime/lever/deployment_tasks.cc#L113-L127) |
+| `sync_dir` | string path | Rime 同步根目录；只读说明 | 用户 installation.yaml 根字段。显式相对路径按引擎进程工作目录解析，修改目录不会迁移旧数据。默认值依版本和文件是否存在而异，详见下文。 | [1.16.0 读取点](https://github.com/rime/librime/blob/a251145d3aafa33871824a40bbec04c966bd8b56/src/rime/lever/deployment_tasks.cc#L82-L126) |
+| `backup_config_files` | boolean | 同步时备份配置文件；只读说明 | 用户 installation.yaml 根字段。新进程默认 true，false 跳过配置备份，用户词典同步继续；同进程删除字段会保留此前读取的值。 | [1.16.0 读取点](https://github.com/rime/librime/blob/a251145d3aafa33871824a40bbec04c966bd8b56/src/rime/lever/deployment_tasks.cc#L82-L126) |
 
 ## 覆盖审计
 
@@ -412,3 +412,12 @@
 - 未扫描 Lua、Octagram、Predict 及任意第三方插件内部配置；未覆盖 Squirrel、Weasel、Fcitx5/IBus 的前端设置；不包含 OpenCC JSON 内部完整 schema、二进制用户词典内容和系统输入法注册设置。
 - 本次是源码和文档核验，没有运行三平台部署或验证所有字段组合。发布验收要建立“前端版本 + librime 版本 + 插件/资源版本”的能力矩阵，并用真实安装包回归。
 - 不能仅凭版本字符串认定自定义构建能力。条件组件条目、streaming_chord、新增 canonicalize 等功能，在未知引擎上仅保留/预览，检测确认后再启用专用控件。
+
+
+### 安装信息的版本差异与编辑资格
+
+本机 Squirrel 所带 librime 1.16.0 已用完全合成的目录完成 9 个隔离用例、73 个断言。安装文件成功加载但缺少 `sync_dir` 时，默认目录为用户目录下的 `sync`。整个安装文件缺失时，新进程默认使用相对路径 `sync`，按进程工作目录解析。显式中文及空格绝对路径原样使用。固定 1.19.0 开发树补充了文件缺失时回退用户目录的逻辑。 [1.16.0 实现](https://github.com/rime/librime/blob/a251145d3aafa33871824a40bbec04c966bd8b56/src/rime/lever/deployment_tasks.cc#L82-L126) · [1.19.0 开发树](https://github.com/rime/librime/blob/d7292702c7177d080fca037bb372146c5fb4df5b/src/rime/lever/deployment_tasks.cc#L98-L127)
+
+`backup_config_files` 在新进程中默认开启。同一进程先读取 false、随后删除字段并更新安装信息，仍保持 false。备份仅扫描顶层 YAML 与 TXT，排除 Lua、子目录及带 customization 标记的普通 YAML，内容变化后覆盖同名备份。关闭配置备份后，完整同步入口仍执行用户词典同步任务。 [备份实现](https://github.com/rime/librime/blob/a251145d3aafa33871824a40bbec04c966bd8b56/src/rime/lever/deployment_tasks.cc#L527-L585) · [同步入口](https://github.com/rime/librime/blob/a251145d3aafa33871824a40bbec04c966bd8b56/src/rime_api_impl.h#L138-L145)
+
+两字段继续保持 `needs-review` 与只读呈现。安装信息的事务、前端进程重新读取、回滚及跨平台目录权限仍待适配。配置核心拒绝通过任一补丁作用域设置或删除这两个根字段，保留已有草稿、未知配置与原始文件。

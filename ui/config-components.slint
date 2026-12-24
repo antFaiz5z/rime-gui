@@ -15,6 +15,9 @@ export struct SettingRowData {
     minimum: int,
     maximum: int,
     checked: bool,
+    has-value: bool,
+    scope-choice: int,
+    can-inherit: bool,
     options: [string],
     option-index: int,
     expanded: bool,
@@ -64,6 +67,7 @@ export component VisualChoice inherits Rectangle {
     in property <int> current-index;
     in property <bool> enabled: true;
     in property <bool> unset;
+    in property <string> unselected-value: "未设置";
     callback selected(int);
     private property <int> highlighted;
     function open() {
@@ -83,12 +87,12 @@ export component VisualChoice inherits Rectangle {
     forward-focus: focus;
     accessible-role: combobox;
     accessible-enabled: enabled;
-    accessible-value: root.unset ? "未设置" : root.model[root.current-index];
+    accessible-value: root.unset || root.current-index < 0 ? root.unselected-value : root.model[root.current-index];
     HorizontalLayout {
         padding-left: 9px; padding-right: 4px;
         spacing: 7px;
         Text {
-            text: root.unset ? "未设置" : root.model[root.current-index];
+            text: root.unset || root.current-index < 0 ? root.unselected-value : root.model[root.current-index];
             font-size: 12px;
             color: root.enabled && !root.unset ? Theme.text : Theme.disabled-text;
             vertical-alignment: center;
@@ -199,6 +203,8 @@ export component SettingsTree inherits Rectangle {
     callback change-number(string, int);
     callback change-bool(string, bool);
     callback select-option(string, int);
+    callback candidate-write-scope(int);
+    callback restore-inheritance(string);
     callback edit-text(string, string);
     callback open-list(string);
     callback inspect(string);
@@ -278,6 +284,20 @@ export component SettingsTree inherits Rectangle {
                                 wrap: word-wrap;
                                 horizontal-stretch: 1;
                             }
+                            if row.scope-choice >= 0 && row.editable : VisualChoice {
+                                width: 110px;
+                                model: ["全局默认", "当前方案"];
+                                current-index: row.scope-choice;
+                                enabled: root.interactive;
+                                accessible-label: row.title + "写入范围";
+                                selected(index) => { root.candidate-write-scope(index); }
+                            }
+                            if row.can-inherit && row.editable : IconAction {
+                                glyph: @image-url("icons/undo.svg");
+                                label: row.title + "，恢复继承";
+                                active: root.interactive;
+                                clicked => { root.restore-inheritance(row.id); }
+                            }
                             if row.kind != "group" : IconAction {
                                 glyph: @image-url("icons/info.svg");
                                 active: root.interactive;
@@ -294,13 +314,13 @@ export component SettingsTree inherits Rectangle {
                         }
                     }
                     if row.kind != "group" : Rectangle {
-                        width: row.kind == "number" ? 97px : row.kind == "bool" && row.status != "未设置" ? 34px : 136px;
+                        width: row.kind == "number" ? 97px : row.kind == "bool" && row.has-value ? 34px : 136px;
                         horizontal-stretch: 0;
                         Rectangle {
                             y: (parent.height - self.height) / 2;
                             width: parent.width;
                             height: 27px;
-                            if row.editable && row.kind == "number" && row.status != "未设置" : Rectangle {
+                            if row.editable && row.kind == "number" && row.has-value : Rectangle {
                                 width: parent.width; height: 27px;
                                 background: Theme.control-bg;
                                 border-width: number-text.has-focus ? 2px : 1px;
@@ -310,8 +330,8 @@ export component SettingsTree inherits Rectangle {
                                     enabled: root.interactive;
                                     scroll-event(event) => {
                                         if event.delta-y == 0 { return reject; }
-                                        let value = clamp(row.number + (event.delta-y > 0 ? 1 : -1), row.minimum, row.maximum);
-                                        if value != row.number { root.change-number(row.id, value); }
+                                        if event.delta-y > 0 && row.number < row.maximum { root.change-number(row.id, row.number + 1); }
+                                        if event.delta-y < 0 && row.number > row.minimum { root.change-number(row.id, row.number - 1); }
                                         accept
                                     }
                                 }
@@ -338,8 +358,8 @@ export component SettingsTree inherits Rectangle {
                                         changed has-focus => { if !self.has-focus { self.text = row.number; } }
                                         key-pressed(event) => {
                                             if event.text == Key.UpArrow || event.text == Key.DownArrow {
-                                                let value = clamp(row.number + (event.text == Key.UpArrow ? 1 : -1), row.minimum, row.maximum);
-                                                if value != row.number { root.change-number(row.id, value); }
+                                                if event.text == Key.UpArrow && row.number < row.maximum { root.change-number(row.id, row.number + 1); }
+                                                if event.text == Key.DownArrow && row.number > row.minimum { root.change-number(row.id, row.number - 1); }
                                                 return accept;
                                             }
                                             reject
@@ -348,7 +368,7 @@ export component SettingsTree inherits Rectangle {
                                         edited => {
                                             if self.text.is-float() {
                                                 let value = self.text.to-float();
-                                                if value >= row.minimum && value <= row.maximum && value != row.number {
+                                                if value == round(value) && value >= row.minimum && value <= row.maximum && value != row.number {
                                                     root.change-number(row.id, value);
                                                 }
                                             } else if self.text != "" {
@@ -371,7 +391,7 @@ export component SettingsTree inherits Rectangle {
                                     background: number-text.has-focus ? Theme.focus : Theme.muted;
                                 }
                             }
-                            if row.editable && row.kind == "bool" && row.status != "未设置" : Rectangle {
+                            if row.editable && row.kind == "bool" && row.has-value : Rectangle {
                                 width: 34px; height: 19px; y: 4px;
                                 border-radius: 12px;
                                 background: row.checked ? Theme.accent : Theme.host-win ? transparent : Theme.strong-border;
@@ -401,7 +421,7 @@ export component SettingsTree inherits Rectangle {
                                     clicked => { switch-focus.focus(); root.change-bool(row.id, !row.checked); }
                                 }
                             }
-                            if row.editable && row.kind == "bool" && row.status == "未设置" : VisualChoice {
+                            if row.editable && row.kind == "bool" && !row.has-value : VisualChoice {
                                 enabled: root.interactive;
                                 width: parent.width;
                                 model: ["未设置", "开启", "关闭"];
@@ -414,7 +434,7 @@ export component SettingsTree inherits Rectangle {
                                     }
                                 }
                             }
-                            if row.editable && row.kind == "number" && row.status == "未设置" : WorkbenchButton {
+                            if row.editable && row.kind == "number" && !row.has-value : WorkbenchButton {
                                 active: root.interactive;
                                 width: parent.width;
                                 label: "设置值…";
@@ -426,7 +446,8 @@ export component SettingsTree inherits Rectangle {
                                 width: parent.width;
                                 model: row.options;
                                 current-index: row.option-index;
-                                unset: row.status == "未设置";
+                                unset: !row.has-value;
+                                unselected-value: !row.has-value ? "未设置" : row.value + " · 原值";
                                 accessible-label: row.title;
                                 selected(value) => { root.select-option(row.id, value); }
                             }
@@ -539,7 +560,16 @@ export component InspectorContent inherits Rectangle {
             padding-left: 14px; padding-right: 14px;
             padding-top: 15px; padding-bottom: 12px;
             spacing: 10px;
-            Text { text: root.description; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            if root.description != "" : ScrollView {
+                height: min(220px, inspector-description.preferred-height);
+                content-width: self.visible-width;
+                content-height: inspector-description.preferred-height;
+                inspector-description := Text {
+                    width: parent.width;
+                    text: root.description;
+                    color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                }
+            }
             Rectangle {
                 height: 108px;
                 border-width: 1px; border-color: Theme.border;

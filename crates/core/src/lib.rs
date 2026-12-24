@@ -4,6 +4,7 @@ pub mod config_store;
 pub mod config_yaml;
 pub mod deployment;
 pub mod migration;
+pub mod settings_catalog;
 
 use std::{fs, path::Path};
 

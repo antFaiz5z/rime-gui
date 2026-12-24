@@ -683,12 +683,12 @@ force_dword 为底层上限标记，显示在兼容说明中，普通简化设�
 | 尾部定位标记 · dictionary-175 | `encoder/tail_anchor` | `string` | 自由文本或动态资源标识，保留空字符串与未设置的区别。影响取码公式解释 |
 | 方案作者 · engine-176 | `schema/author` | `list<string>` | 结构化值。按成员和顺序编辑，保留未知成员。官方资源建议只读；用户自建方案可编辑 |
 | 方案说明 · engine-177 | `schema/description` | `string` | 自由文本或动态资源标识，保留空字符串与未设置的区别。不等同产品配置帮助说明 |
-| Rime 同步目录 · engine-178 | `sync_dir` | `string path` | 自由文本或动态资源标识，保留空字符串与未设置的区别。真实引擎设置；缺失使用用户目录/sync；不是 GUI 自动云同步服务 |
-| 同步时备份配置文件 · engine-179 | `backup_config_files` | `boolean` | true 允许引擎同步时备份配置；false 关闭这一引擎行为。GUI 的操作备份独立生效。 |
+| Rime 同步根目录 · engine-178 | `sync_dir` | `string path` | librime 1.16.0 隔离验证：相对路径按引擎进程工作目录解析；安装文件存在但缺字段时回退用户目录/sync，整个文件缺失时新进程保留相对 sync；1.19.0 固定开发树在文件缺失时也回退用户目录/sync；不自动迁移旧数据；事务与前端重读尚未验证，保持只读 |
+| 同步时备份配置文件 · engine-179 | `backup_config_files` | `boolean` | librime 1.16.0 隔离验证：新进程默认 true；false 仅跳过配置备份，用户词典同步继续；同进程 false 后删除字段仍保持 false；备份覆盖同名文件，不替代应用历史回滚；事务与前端重读尚未验证，保持只读 |
 | 行内预编辑 · squirrel.style/inline_preedit | `style/inline_preedit` | `boolean` | true 在应用输入位置嵌入正在组合的编码；false 在候选面板显示，仍受应用支持能力影响。 |
 | 行内候选 · squirrel.style/inline_candidate | `style/inline_candidate` | `boolean` | true 将首个候选嵌入应用输入位置；false 不内联候选，需与 inline_preedit 一同检查。 |
 | 半透明背景 · squirrel.style/translucency | `style/translucency` | `boolean` | true 使用半透明面板背景；false 使用普通背景。实际效果受系统外观与主题颜色影响。 |
-| 主题互斥行为 · squirrel.style/mutual_exclusive | `style/mutual_exclusive` | `boolean` | true 让高亮区域与普通背景区域互斥绘制；false 允许背景在高亮区域下方连续绘制。 |
+| 高亮与背景互斥绘制 · squirrel.style/mutual_exclusive | `style/mutual_exclusive` | `boolean` | true 让高亮区域与普通背景区域互斥绘制；false 允许背景在高亮区域下方连续绘制。 |
 | 记忆候选窗大小 · squirrel.style/memorize_size | `style/memorize_size` | `boolean` | true 在适用布局中记忆面板尺寸以稳定位置；false 每次按内容计算，具体位置受竖排及屏幕空间影响。 |
 | 显示翻页标记 · squirrel.style/show_paging | `style/show_paging` | `boolean` | true 在可翻页时显示翻页提示；false 隐藏提示，不会禁止翻页快捷键。 |
 | 候选显示格式 · squirrel.style/candidate_format | `style/candidate_format` | `string` | 自由文本或动态资源标识，保留空字符串与未设置的区别。 |
@@ -752,11 +752,11 @@ force_dword 为底层上限标记，显示在兼容说明中，普通简化设�
 | 标签字号 · weasel.style/label_font_point | `style/label_font_point` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 标签显示格式 · weasel.style/label_format | `style/label_format` | `string` | 自由文本或动态资源标识，保留空字符串与未设置的区别。 |
 | 字体基线 · weasel.style/layout/baseline | `style/layout/baseline` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
-| 布局边框 · weasel.style/layout/border | `style/layout/border` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
-| 边框宽度 · weasel.style/layout/border_width | `style/layout/border_width` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。兼容别名；与主字段冲突时必须显示实际优先级 |
+| 候选窗边框宽度 · weasel.style/layout/border | `style/layout/border` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
+| 候选窗边框宽度兼容字段 · weasel.style/layout/border_width | `style/layout/border_width` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。兼容别名；与主字段冲突时必须显示实际优先级 |
 | 候选间距 · weasel.style/layout/candidate_spacing | `style/layout/candidate_spacing` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
-| 窗口圆角 · weasel.style/layout/corner_radius | `style/layout/corner_radius` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
-| 选中区域内边距 · weasel.style/layout/hilite_padding | `style/layout/hilite_padding` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。兼容别名；与主字段冲突时必须显示实际优先级 |
+| 候选窗圆角 · weasel.style/layout/corner_radius | `style/layout/corner_radius` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
+| 选中区域内边距兼容字段 · weasel.style/layout/hilite_padding | `style/layout/hilite_padding` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。兼容别名；与主字段冲突时必须显示实际优先级 |
 | 选中区域水平内边距 · weasel.style/layout/hilite_padding_x | `style/layout/hilite_padding_x` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 选中区域垂直内边距 · weasel.style/layout/hilite_padding_y | `style/layout/hilite_padding_y` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 选中区域间距 · weasel.style/layout/hilite_spacing | `style/layout/hilite_spacing` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
@@ -768,7 +768,7 @@ force_dword 为底层上限标记，显示在兼容说明中，普通简化设�
 | 最大宽度 · weasel.style/layout/max_width | `style/layout/max_width` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 最小高度 · weasel.style/layout/min_height | `style/layout/min_height` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 最小宽度 · weasel.style/layout/min_width | `style/layout/min_width` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
-| 布局圆角 · weasel.style/layout/round_corner | `style/layout/round_corner` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。兼容别名；与主字段冲突时必须显示实际优先级 |
+| 候选窗圆角兼容字段 · weasel.style/layout/round_corner | `style/layout/round_corner` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。兼容别名；与主字段冲突时必须显示实际优先级 |
 | 阴影水平偏移 · weasel.style/layout/shadow_offset_x | `style/layout/shadow_offset_x` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 阴影垂直偏移 · weasel.style/layout/shadow_offset_y | `style/layout/shadow_offset_y` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
 | 阴影半径 · weasel.style/layout/shadow_radius | `style/layout/shadow_radius` | `integer` | 数值输入，显示单位、约束及特殊值；未设置与 0 区分。 |
@@ -812,7 +812,7 @@ force_dword 为底层上限标记，显示在兼容说明中，普通简化设�
 | 重新部署快捷键 · fcitx5.conf/rime.conf:Deploy | `conf/rime.conf:Deploy` | `key[]` | 结构化值。按成员和顺序编辑，保留未知成员。Fcitx INI/配置 API，非 Rime YAML；部署快捷键 |
 | 同步快捷键 · fcitx5.conf/rime.conf:Synchronize | `conf/rime.conf:Synchronize` | `key[]` | 结构化值。按成员和顺序编辑，保留未知成员。Fcitx INI/配置 API，非 Rime YAML；同步快捷键 |
 | 从方案读取西文模式名称 · fcitx5.conf/rime.conf:LatinModeNameFromSchema | `conf/rime.conf:LatinModeNameFromSchema` | `boolean` | true 从方案获取西文模式名称；false 使用 Fcitx 侧默认名称。 |
-| 用户数据目录 · fcitx5.conf/rime.conf:UserDataDir | `conf/rime.conf:UserDataDir` | `action` | 结构化值。按成员和顺序编辑，保留未知成员。Fcitx INI/配置 API，非 Rime YAML；ExternalOption，是打开目录操作，不是可更改目录设置 |
+| 打开用户数据目录 · fcitx5.conf/rime.conf:UserDataDir | `conf/rime.conf:UserDataDir` | `action` | 结构化值。按成员和顺序编辑，保留未知成员。Fcitx INI/配置 API，非 Rime YAML；ExternalOption，是打开目录操作，不是可更改目录设置 |
 | 按应用覆盖选项 · fcitx5.fcitx5.yaml:app_options/{app_id}/{option} | `fcitx5.yaml:app_options/{app_id}/{option}` | `boolean` | true 开启“按应用覆盖选项”，false 关闭此功能。app_id 来自 Fcitx 输入上下文；X11/Wayland 标识差异待实机验证 |
 | 横向候选列表 · ibus.style/horizontal | `style/horizontal` | `boolean` | true 开启“横向候选列表”，false 关闭此功能。ibus_rime.yaml；横向候选；缺省可使用系统方向 |
 | 行内预编辑 · ibus.style/inline_preedit | `style/inline_preedit` | `boolean` | true 开启“行内预编辑”，false 关闭此功能。ibus_rime.yaml；预编辑嵌入输入框 |

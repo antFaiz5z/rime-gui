@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -69,7 +70,25 @@ def collect():
     def embedded(name):
         return json.JSONDecoder().raw_decode(html.split(f"const {name} = ", 1)[1].lstrip())[0]
 
+    frontend = catalogs.get("frontend-settings", [])
+    expected_frontends = {"Squirrel": 55, "Weasel": 81, "Fcitx5": 9, "IBus": 5}
+    if dict(Counter(row["scope"] for row in frontend)) != expected_frontends:
+        errors.append("前端记录数与平台基线不同")
+    for row in frontend:
+        label = row.get("label", "").strip()
+        if not label or not re.search(r"[\u4e00-\u9fff]", label):
+            errors.append(f"前端缺少结构化中文标题 {row['id']}")
+    for scope in expected_frontends:
+        labels = [row.get("label", "") for row in frontend if row["scope"] == scope]
+        if len(labels) != len(set(labels)):
+            errors.append(f"前端中文标题重复 {scope}")
+    html_catalog = embedded("catalog")
+    html_by_id = {row["id"]: row for row in html_catalog}
     inventory = catalogs.pop("settings-inventory")
+    for row in inventory:
+        if row.get("label") != html_by_id.get(row["id"], {}).get("label"):
+            errors.append(f"HTML 与合并目录的中文标题不同 {row['id']}")
+
     if [(c["id"], c["path"]) for c in embedded("catalog")] != [(r["id"], r["path_template"]) for r in inventory]:
         errors.append("HTML 字段 ID、路径或顺序与合并目录不同")
     source = {(group, r["id"]): r for group, rows in catalogs.items() for r in rows}
@@ -102,7 +121,7 @@ def collect():
         "option_tables": len(options),
         "option_rows": sum(map(len, options.values())),
         "checks": ["本地文件链接及引用", "代码围栏", "CSV ID、必填项与固定源码引用",
-                   "分表、合并目录和 HTML 字段路径", "选项取值及含义", "交付版本号与评审指纹"],
+                   "分表、合并目录和 HTML 字段路径", "选项取值及含义", "前端中文标题、平台记录数与目录投影", "交付版本号与评审指纹"],
         "errors": errors,
         "sha256": {p.relative_to(DOCS.parent).as_posix(): sha256(p) for p in files},
     }

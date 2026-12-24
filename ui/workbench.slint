@@ -140,6 +140,10 @@ export component WorkbenchWindow inherits Window {
     private property <length> title-button-width: Theme.host-win ? 46px : 30px;
     in property <int> selected-page: 3;
     in property <int> active-section;
+    in property <int> scope-index;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> search-active;
     in property <string> target-title;
     in property <string> target-description;
     in property <bool> has-selection;
@@ -166,6 +170,11 @@ export component WorkbenchWindow inherits Window {
     callback navigate(int);
     callback section(int);
     callback search(string);
+    callback filter-scope(int);
+    callback candidate-write-scope(int);
+    callback restore-inheritance(string);
+    callback draft-undo();
+    callback draft-redo();
     callback retry();
     callback clear-selection();
     callback deploy(int);
@@ -290,6 +299,11 @@ export component WorkbenchWindow inherits Window {
                         enabled: parent.enabled;
                         double-clicked => { root.maximized = !root.maximized; }
                     }
+                }
+                if root.sample-mode && root.can-retry : WorkbenchButton {
+                    label: "重新读取";
+                    active: root.modal-kind == 0;
+                    clicked => { root.retry(); }
                 }
                 if root.draft-count > 0 : HorizontalLayout {
                     spacing: 6px;
@@ -531,11 +545,36 @@ export component WorkbenchWindow inherits Window {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: root.sections[root.active-section];
+                            text: root.search-active ? "搜索结果" : root.sections[root.active-section];
                             color: Theme.text; font-size: 12px; font-weight: 600;
                             vertical-alignment: center; overflow: elide;
                         }
-                        if root.sample-mode && root.selected-page >= 3 : Text {
+                        if root.sample-mode && root.selected-page >= 3 : WorkbenchButton {
+                            label: "撤销草稿";
+                            icon: @image-url("icons/undo.svg");
+                            show-icon: true; icon-only: true; flat: true;
+                            width: 26px; height: 26px; icon-size: 14px;
+                            active: root.can-undo && root.modal-kind == 0;
+                            clicked => { root.draft-undo(); }
+                        }
+                        if root.sample-mode && root.selected-page >= 3 : WorkbenchButton {
+                            label: "重做草稿";
+                            icon: @image-url("icons/redo.svg");
+                            show-icon: true; icon-only: true; flat: true;
+                            width: 26px; height: 26px; icon-size: 14px;
+                            active: root.can-redo && root.modal-kind == 0;
+                            clicked => { root.draft-redo(); }
+                        }
+                        if root.sample-mode && (root.selected-page == 4 || root.search-active) : VisualChoice {
+                            width: 136px;
+                            height: 27px;
+                            model: ["全部作用域", "全局", "当前方案", "平台前端"];
+                            current-index: root.scope-index;
+                            enabled: root.modal-kind == 0;
+                            accessible-label: "筛选配置作用域";
+                            selected(index) => { root.filter-scope(index); }
+                        }
+                        if root.sample-mode && root.selected-page == 3 && !root.search-active : Text {
                             text: "当前方案";
                             color: Theme.muted; font-size: 12px; vertical-alignment: center;
                         }
@@ -550,6 +589,8 @@ export component WorkbenchWindow inherits Window {
                     change-number(id, value) => { root.change-number(id, value); }
                     change-bool(id, value) => { root.change-bool(id, value); }
                     select-option(id, index) => { root.select-option(id, index); }
+                    candidate-write-scope(index) => { root.candidate-write-scope(index); }
+                    restore-inheritance(id) => { root.restore-inheritance(id); }
                     edit-text(id, value) => { root.edit-text(id, value); }
                     open-list(id) => { root.open-list(id); root.modal-kind = 4; list-dialog.focus-input(); }
                     inspect(id) => {

@@ -2,7 +2,7 @@
 
 ## 第 06 轮 · [HTML v1.3](index.html) · 2026-12-24
 
-项目展示名为「松烟墨（rime-gui）」。当前 v1.3 的 HTML 在第 06 轮评审稿基础上更新了名称文案、点击外部遮罩取消对话框和单行合并标题栏的行为，SHA-256 为 `c1ee8728acaa17d0c5cf2216fd76874e313a2bc596f3cf2bd0744f4cfcf94ce7`。
+项目展示名为「松烟墨（rime-gui）」。当前 v1.3 的 HTML 在第 06 轮评审稿基础上更新了名称文案、点击外部遮罩取消对话框和单行合并标题栏的行为，SHA-256 为 `f9569ac7e0b4618d30ae92e43686301e582783f358f5dbb0a2092e29de4f4d5d`。
 
 本轮交付[关于与常用快捷键](about.md)，更新[全局设计规范 v0.6](design-system.md)，沿用[宿主草图](host-native-sketches.html)的布局。HTML 预览待评审，未同步 Pen。更名前的 v1.3 评审稿 SHA-256 为 `3f29d574d0a2ab7c2e1031662bc8514cf42e1b922345f6f0c2e707662f001f72`。
 
