@@ -1,0 +1,636 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Glyph, WorkbenchButton } from "visual-controls.slint";
+
+export struct SettingRowData {
+    id: string,
+    title: string,
+    path: string,
+    description: string,
+    status: string,
+    kind: string,
+    depth: int,
+    value: string,
+    number: int,
+    minimum: int,
+    maximum: int,
+    checked: bool,
+    options: [string],
+    option-index: int,
+    expanded: bool,
+    editable: bool,
+}
+
+component IconAction inherits Rectangle {
+    in property <image> glyph;
+    in property <string> label;
+    in property <bool> active: true;
+    callback clicked();
+    width: 26px; height: 26px;
+    border-radius: Theme.radius;
+    background: hit.has-hover ? Theme.hover : transparent;
+    border-width: focus.has-focus ? 2px : 0;
+    border-color: Theme.focus;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: active;
+    accessible-action-default => { if root.active { root.clicked(); } }
+    Image {
+        width: 13px; height: 13px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.glyph;
+        colorize: root.active ? Theme.muted : Theme.disabled-text;
+    }
+    focus := FocusScope {
+        enabled: root.active;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    hit := TouchArea {
+        enabled: root.active;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+
+export component VisualChoice inherits Rectangle {
+    in property <[string]> model;
+    in property <int> current-index;
+    in property <bool> enabled: true;
+    in property <bool> unset;
+    callback selected(int);
+    private property <int> highlighted;
+    function open() {
+        root.highlighted = max(0, root.current-index);
+        menu.show();
+    }
+    function choose(index: int) {
+        menu.close();
+        focus.focus();
+        root.selected(index);
+    }
+    height: 27px; min-width: 109px; max-width: 162px;
+    border-radius: Theme.radius;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Theme.focus : Theme.strong-border;
+    background: Theme.control-bg;
+    forward-focus: focus;
+    accessible-role: combobox;
+    accessible-enabled: enabled;
+    accessible-value: root.unset ? "未设置" : root.model[root.current-index];
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 4px;
+        spacing: 7px;
+        Text {
+            text: root.unset ? "未设置" : root.model[root.current-index];
+            font-size: 12px;
+            color: root.enabled && !root.unset ? Theme.text : Theme.disabled-text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            width: 17px;
+            Rectangle {
+                width: parent.width; height: 19px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: Theme.host-mac ? Theme.accent : transparent;
+                Glyph {
+                    width: parent.width; size: 12px;
+                    glyph: Theme.host-mac ? @image-url("icons/expand.svg") : @image-url("icons/down.svg");
+                    tint: Theme.host-mac ? Theme.on-accent : Theme.muted;
+                }
+            }
+        }
+    }
+    if Theme.host-win : Rectangle {
+        x: Theme.radius; y: parent.height - self.height;
+        width: parent.width - 2 * Theme.radius;
+        height: focus.has-focus ? 2px : 1px;
+        background: focus.has-focus ? Theme.focus : Theme.muted;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                root.open();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.open(); }
+    }
+    menu := PopupWindow {
+        forward-focus: options-focus;
+        close-policy: close-on-click-outside;
+        x: 0; y: root.height + 3px;
+        width: root.width;
+        Rectangle {
+            border-width: 1px; border-color: Theme.strong-border;
+            border-radius: Theme.radius;
+            background: Theme.surface-raised;
+            options-focus := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                        root.highlighted = clamp(root.highlighted + (event.text == Key.DownArrow ? 1 : -1), 0, root.model.length - 1);
+                        return accept;
+                    }
+                    if event.text == Key.Return || event.text == " " {
+                        root.choose(root.highlighted);
+                        return accept;
+                    }
+                    if event.text == Key.Escape {
+                        menu.close(); focus.focus(); return accept;
+                    }
+                    reject
+                }
+            }
+            VerticalLayout {
+                padding: 4px; spacing: 1px;
+                for option[index] in root.model : Rectangle {
+                    height: 28px;
+                    border-radius: Theme.radius;
+                    background: option-hit.has-hover || option-focus.has-focus ? Theme.hover :
+                        index == root.highlighted ? Theme.selected : transparent;
+                    forward-focus: option-focus;
+                    accessible-role: button;
+                    accessible-label: option;
+                    accessible-action-default => { root.choose(index); }
+                    Text {
+                        x: 9px; width: parent.width - 18px;
+                        text: option; color: Theme.text;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    option-focus := FocusScope {
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == " " {
+                                root.choose(index);
+                                return accept;
+                            }
+                            if event.text == Key.Escape {
+                                menu.close(); focus.focus(); return accept;
+                            }
+                            reject
+                        }
+                    }
+                    option-hit := TouchArea {
+                        clicked => { root.choose(index); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsTree inherits Rectangle {
+    in property <bool> interactive: true;
+    in property <[SettingRowData]> rows;
+    callback toggle(string);
+    callback change-number(string, int);
+    callback change-bool(string, bool);
+    callback select-option(string, int);
+    callback edit-text(string, string);
+    callback open-list(string);
+    callback inspect(string);
+    background: Theme.surface;
+
+    ScrollView {
+        VerticalLayout {
+            spacing: 0px;
+            for row in root.rows : Rectangle {
+                min-height: row.kind == "group" ? 32px : 54px;
+                background: row.kind == "group" ? Theme.branch-bg : Theme.surface;
+                if row.kind != "group" && row.depth > 0 : Rectangle {
+                    x: 20px + (row.depth - 1) * 20px;
+                    y: 0px;
+                    width: 1px;
+                    height: parent.height;
+                    clip: true;
+                    for dash in 12 : Rectangle {
+                        y: dash * 5px;
+                        width: 1px;
+                        height: 2px;
+                        background: Theme.tree-line;
+                    }
+                }
+                if row.kind != "group" && row.depth > 0 : Rectangle {
+                    x: 20px + (row.depth - 1) * 20px;
+                    y: 26px;
+                    width: 12px;
+                    height: 1px;
+                    for dash in 3 : Rectangle {
+                        x: dash * 4px;
+                        width: 2px;
+                        height: 1px;
+                        background: Theme.tree-line;
+                    }
+                }
+                if row.status == "待修改" : Rectangle {
+                    x: 0; y: 6px; height: parent.height - 12px;
+                    width: 2.5px;
+                    background: Theme.accent;
+                }
+                HorizontalLayout {
+                    padding-left: row.kind == "group" ? 13px + max(0, row.depth - 1) * 20px : 18px + row.depth * 20px;
+                    padding-right: 16px;
+                    padding-top: row.kind == "group" ? 0px : 7px;
+                    padding-bottom: row.kind == "group" ? 0px : 7px;
+                    spacing: 8px;
+                    alignment: stretch;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            if row.kind == "group" : IconAction {
+                                glyph: row.expanded ? @image-url("icons/down.svg") : @image-url("icons/right.svg");
+                                active: root.interactive;
+                                label: row.title;
+                                width: 14px; height: 32px;
+                                clicked => { root.toggle(row.id); }
+                            }
+                            Text {
+                                text: row.title;
+                                color: Theme.text;
+                                font-size: row.kind == "group" ? 12px : 13px;
+                                font-weight: row.kind == "group" ? 600 : 580;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                            if row.kind != "group" : Text {
+                                text: row.path;
+                                color: Theme.muted;
+                                font-size: 11px;
+                                font-family: Theme.mono;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                            if row.kind != "group" : IconAction {
+                                glyph: @image-url("icons/info.svg");
+                                active: root.interactive;
+                                height: 19px;
+                                label: row.title + "，查看含义和来源";
+                                clicked => { root.inspect(row.id); }
+                            }
+                        }
+                        if row.kind != "group" : Text {
+                            text: row.status + (row.description == "" ? "" : " · " + row.description);
+                            color: row.status == "错误" ? Theme.danger : row.status == "缺依赖" ? Theme.warning : Theme.muted;
+                            font-size: 11.8px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if row.kind != "group" : Rectangle {
+                        width: row.kind == "number" ? 97px : row.kind == "bool" && row.status != "未设置" ? 34px : 136px;
+                        horizontal-stretch: 0;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width;
+                            height: 27px;
+                            if row.editable && row.kind == "number" && row.status != "未设置" : Rectangle {
+                                width: parent.width; height: 27px;
+                                background: Theme.control-bg;
+                                border-width: number-text.has-focus ? 2px : 1px;
+                                border-color: number-text.has-focus ? Theme.focus : Theme.strong-border;
+                                border-radius: Theme.radius;
+                                TouchArea {
+                                    enabled: root.interactive;
+                                    scroll-event(event) => {
+                                        if event.delta-y == 0 { return reject; }
+                                        let value = clamp(row.number + (event.delta-y > 0 ? 1 : -1), row.minimum, row.maximum);
+                                        if value != row.number { root.change-number(row.id, value); }
+                                        accept
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding: 1px;
+                                    spacing: 0;
+                                    IconAction {
+                                        width: 25px; height: 25px;
+                                        glyph: @image-url("icons/minus.svg"); label: row.title + "，减少";
+                                        active: root.interactive && row.number > row.minimum;
+                                        clicked => { root.change-number(row.id, row.number - 1); }
+                                    }
+                                    Rectangle { width: 1px; background: Theme.border; }
+                                    number-text := TextInput {
+                                        horizontal-stretch: 1;
+                                        enabled: root.interactive;
+                                        text: row.number;
+                                        single-line: true;
+                                        color: Theme.text;
+                                        font-size: 12px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        accessible-label: row.title;
+                                        changed has-focus => { if !self.has-focus { self.text = row.number; } }
+                                        key-pressed(event) => {
+                                            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                                                let value = clamp(row.number + (event.text == Key.UpArrow ? 1 : -1), row.minimum, row.maximum);
+                                                if value != row.number { root.change-number(row.id, value); }
+                                                return accept;
+                                            }
+                                            reject
+                                        }
+                                        accepted => { self.text = row.number; }
+                                        edited => {
+                                            if self.text.is-float() {
+                                                let value = self.text.to-float();
+                                                if value >= row.minimum && value <= row.maximum && value != row.number {
+                                                    root.change-number(row.id, value);
+                                                }
+                                            } else if self.text != "" {
+                                                self.text = row.number;
+                                            }
+                                        }
+                                    }
+                                    Rectangle { width: 1px; background: Theme.border; }
+                                    IconAction {
+                                        width: 25px; height: 25px;
+                                        glyph: @image-url("icons/plus.svg"); label: row.title + "，增加";
+                                        active: root.interactive && row.number < row.maximum;
+                                        clicked => { root.change-number(row.id, row.number + 1); }
+                                    }
+                                }
+                                if Theme.host-win : Rectangle {
+                                    x: Theme.radius; y: parent.height - self.height;
+                                    width: parent.width - 2 * Theme.radius;
+                                    height: number-text.has-focus ? 2px : 1px;
+                                    background: number-text.has-focus ? Theme.focus : Theme.muted;
+                                }
+                            }
+                            if row.editable && row.kind == "bool" && row.status != "未设置" : Rectangle {
+                                width: 34px; height: 19px; y: 4px;
+                                border-radius: 12px;
+                                background: row.checked ? Theme.accent : Theme.host-win ? transparent : Theme.strong-border;
+                                border-width: switch-focus.has-focus ? 2px : 1px;
+                                border-color: switch-focus.has-focus ? Theme.focus : Theme.host-win && !row.checked ? Theme.muted : Theme.border;
+                                accessible-role: checkbox;
+                                accessible-label: row.title;
+                                accessible-checked: row.checked;
+                                accessible-enabled: root.interactive;
+                                forward-focus: switch-focus;
+                                Rectangle {
+                                    x: row.checked ? 17px : Theme.host-win ? 4px : 2px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: Theme.host-win && !row.checked ? 11px : 15px; height: self.width;
+                                    border-radius: 8px;
+                                    background: row.checked ? Theme.on-accent : Theme.host-win ? Theme.muted : #ffffff;
+                                }
+                                switch-focus := FocusScope {
+                                    enabled: root.interactive;
+                                    key-pressed(event) => {
+                                        if event.text == " " { root.change-bool(row.id, !row.checked); return accept; }
+                                        reject
+                                    }
+                                }
+                                TouchArea {
+                                    enabled: root.interactive;
+                                    clicked => { switch-focus.focus(); root.change-bool(row.id, !row.checked); }
+                                }
+                            }
+                            if row.editable && row.kind == "bool" && row.status == "未设置" : VisualChoice {
+                                enabled: root.interactive;
+                                width: parent.width;
+                                model: ["未设置", "开启", "关闭"];
+                                current-index: 0;
+                                unset: true;
+                                accessible-label: row.title;
+                                selected(value) => {
+                                    if value > 0 {
+                                        root.change-bool(row.id, value == 1);
+                                    }
+                                }
+                            }
+                            if row.editable && row.kind == "number" && row.status == "未设置" : WorkbenchButton {
+                                active: root.interactive;
+                                width: parent.width;
+                                label: "设置值…";
+                                accessible-label: row.title + "，未设置";
+                                clicked => { root.inspect(row.id); }
+                            }
+                            if row.editable && row.kind == "enum" : VisualChoice {
+                                enabled: root.interactive;
+                                width: parent.width;
+                                model: row.options;
+                                current-index: row.option-index;
+                                unset: row.status == "未设置";
+                                accessible-label: row.title;
+                                selected(value) => { root.select-option(row.id, value); }
+                            }
+                            if row.editable && row.kind == "text" : Rectangle {
+                                width: parent.width; height: 27px;
+                                border-width: 1px; border-color: text-input.has-focus ? Theme.focus : Theme.strong-border;
+                                border-radius: Theme.radius;
+                                background: Theme.control-bg;
+                                text-input := TextInput {
+                                    x: 8px; width: parent.width - 16px;
+                                    enabled: root.interactive;
+                                    text: row.value;
+                                    color: Theme.text; font-size: 12px;
+                                    vertical-alignment: center;
+                                    accessible-label: row.title;
+                                    edited => { root.edit-text(row.id, self.text); }
+                                }
+                            }
+                            if row.editable && row.kind == "list" : WorkbenchButton {
+                                active: root.interactive;
+                                width: parent.width;
+                                label: row.value;
+                                icon: @image-url("icons/right.svg");
+                                show-icon: true; icon-size: 13px;
+                                accessible-label: row.title + "，编辑列表";
+                                clicked => { root.open-list(row.id); }
+                            }
+                            if !row.editable || row.kind == "readonly" : Rectangle {
+                                width: parent.width; height: 27px;
+                                background: Theme.surface-alt;
+                                border-radius: Theme.radius;
+                                for n in 24 : Rectangle {
+                                    x: n * 6px; y: 0; width: 3px; height: 1px;
+                                    visible: self.x + self.width < parent.width;
+                                    background: Theme.strong-border;
+                                }
+                                for n in 24 : Rectangle {
+                                    x: n * 6px; y: parent.height - 1px; width: 3px; height: 1px;
+                                    visible: self.x + self.width < parent.width;
+                                    background: Theme.strong-border;
+                                }
+                                for n in 5 : Rectangle {
+                                    x: 0; y: n * 6px; width: 1px; height: 3px;
+                                    background: Theme.strong-border;
+                                }
+                                for n in 5 : Rectangle {
+                                    x: parent.width - 1px; y: n * 6px; width: 1px; height: 3px;
+                                    background: Theme.strong-border;
+                                }
+                                TextInput {
+                                    x: 8px; width: parent.width - 16px;
+                                    enabled: root.interactive;
+                                    text: row.value; read-only: true;
+                                    font-family: Theme.mono;
+                                    font-size: 11px; color: Theme.muted;
+                                    vertical-alignment: center;
+                                    accessible-label: row.title + "，" + row.status;
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+}
+
+export component InspectorContent inherits Rectangle {
+    in property <bool> interactive: true;
+    in property <string> heading;
+    in property <string> description;
+    in property <string> body;
+    callback close;
+    background: Theme.surface-alt;
+    VerticalLayout {
+        Rectangle {
+            height: 37px;
+            Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px;
+                Rectangle {
+                    width: 85px;
+                    Text {
+                        width: parent.width;
+                        text: root.heading; color: Theme.text; font-weight: 600; font-size: 12px;
+                        horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                    }
+                    Rectangle { y: parent.height - 2px; width: parent.width; height: 2px; background: Theme.accent; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 26px;
+                    IconAction {
+                        y: (parent.height - self.height) / 2;
+                        glyph: @image-url("icons/x.svg");
+                        label: "关闭检视栏";
+                        active: root.interactive;
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-left: 14px; padding-right: 14px;
+            padding-top: 15px; padding-bottom: 12px;
+            spacing: 10px;
+            Text { text: root.description; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            Rectangle {
+                height: 108px;
+                border-width: 1px; border-color: Theme.border;
+                border-radius: Theme.radius;
+                background: Theme.surface;
+                ScrollView {
+                    x: 9px; y: 6px;
+                    width: parent.width - 18px;
+                    height: parent.height - 12px;
+                    TextInput {
+                        enabled: root.interactive;
+                        text: root.body;
+                        read-only: true;
+                        font-size: 11px;
+                        font-family: Theme.mono;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                        accessible-label: root.heading;
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+}
+
+export component ListEditor inherits Rectangle {
+    in property <string> title-text;
+    public function focus-input() { value-editor.focus(); }
+    in-out property <string> value;
+    callback accepted(string);
+    callback cancelled;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        Text { text: root.title-text; font-size: 18px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+        Text { text: "每行一项，顺序按从上到下保存"; color: Theme.muted; wrap: word-wrap; }
+        Rectangle {
+            min-height: 160px;
+            vertical-stretch: 1;
+            background: Theme.control-bg;
+            border-radius: Theme.radius;
+            border-width: value-editor.has-focus ? 2px : 1px;
+            border-color: value-editor.has-focus ? Theme.focus : Theme.strong-border;
+            ContextMenuArea {
+                Menu {
+                    MenuItem { title: "撤销"; activated => { value-editor.undo(); } }
+                    MenuItem { title: "重做"; activated => { value-editor.redo(); } }
+                    MenuSeparator {}
+                    MenuItem { title: "剪切"; enabled: value-editor.has-selection; activated => { value-editor.cut(); } }
+                    MenuItem { title: "复制"; enabled: value-editor.has-selection; activated => { value-editor.copy(); } }
+                    MenuItem { title: "粘贴"; activated => { value-editor.paste(); } }
+                    MenuItem { title: "全选"; enabled: root.value != ""; activated => { value-editor.select-all(); } }
+                }
+                editor-scroll := ScrollView {
+                    x: 8px; y: 6px;
+                    width: parent.width - 16px; height: parent.height - 12px;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, value-editor.preferred-height);
+                    value-editor := TextInput {
+                        width: editor-scroll.visible-width;
+                        height: editor-scroll.content-height;
+                        text <=> root.value;
+                        single-line: false;
+                        page-height: editor-scroll.visible-height;
+                        wrap: word-wrap;
+                        font-size: 12px;
+                        font-family: Theme.mono;
+                        color: Theme.text;
+                        selection-background-color: Theme.accent;
+                        selection-foreground-color: Theme.on-accent;
+                        accessible-label: root.title-text;
+                        cursor-position-changed(position) => {
+                            let offset = editor-scroll.content-y;
+                            let visible = editor-scroll.visible-height;
+                            let bottom = visible - self.height;
+                            if position.y + offset < 0px {
+                                editor-scroll.content-y = clamp(-position.y, bottom, 0px);
+                            } else if position.y + offset > visible - 18px {
+                                editor-scroll.content-y = clamp(visible - position.y - 18px, bottom, 0px);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            WorkbenchButton { label: "取消"; clicked => { root.cancelled(); } }
+            WorkbenchButton { label: "完成编辑"; emphasized: true; clicked => { root.accepted(root.value); } }
+        }
+    }
+}

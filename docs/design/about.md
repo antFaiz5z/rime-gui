@@ -4,21 +4,21 @@
 
 ## 入口与返回
 
-左下角 **设置 → 关于 Rime GUI**，默认打开“组件版本”，可切换到“常用快捷键”。复用设置对话框，左侧导航保持五个业务入口和底部的历史、备份、设置。
+左下角 **设置 → 关于松烟墨**，默认打开“组件版本”，可切换到“常用快捷键”。复用设置对话框，左侧导航保持五个业务入口和底部的历史、备份、设置。
 
 - 顶部标明当前管理目标与平台。正式版显示工具自身版本及构建标识。HTML 明示设计稿版本与示例数据，不读取电脑或查询线上发行版。
-- 返回设置、关闭关于或按 Esc 都回到刚才的设置表单，焦点落在“关于 Rime GUI”。主题、自动部署、备份策略的未保存选择保持原值。再次取消设置会丢弃这些临时选择。
+- 返回设置、关闭关于或按 Esc 都回到刚才的设置表单，焦点落在“关于松烟墨”。主题、自动部署、备份策略的未保存选择保持原值。再次取消设置会丢弃这些临时选择。
 - 查看、刷新、切页、复制和访问项目链接均不提交草稿、不生成备份、不发起部署。弹窗内暂停新的自动提交，已经运行的任务继续。软件更新和独立帮助页留待后续。
 
 ## 组件版本
 
 | 分组 | 组件与上游项目 | 取值与呈现 |
 | --- | --- | --- |
-| 工具 | Rime GUI | 从当前应用构建元数据读取，单独标识版本。自带库与目标前端实际使用的库分别计 |
+| 工具 | 松烟墨（rime-gui） | 从当前应用构建元数据读取，单独标识版本。自带库与目标前端实际使用的库分别计 |
 | 前端与引擎 | [鼠须管](https://github.com/rime/squirrel)、[小狼毫](https://github.com/rime/weasel)、[Fcitx 5](https://github.com/fcitx/fcitx5) 与 [Fcitx5-Rime](https://github.com/fcitx/fcitx5-rime)、[IBus](https://github.com/ibus/ibus) 与 [IBus-Rime](https://github.com/rime/ibus-rime) | 只列选中目标，给出安装来源与版本。Linux 区分输入法框架和 Rime 接入组件 |
 | 前端与引擎 | [librime](https://github.com/rime/librime) | 取该前端的运行时证据或可核验的发行清单。只有包版本时说明证据范围。不能套用工具试编译库的版本 |
 | 原生插件 | [librime-lua](https://github.com/hchunhui/librime-lua)、[librime-octagram](https://github.com/lotem/librime-octagram)、[librime-predict](https://github.com/rime/librime-predict) | 模块能力、独立版本与来源分别记录。随前端提供但无独立版本时保留“已检测到，版本未知” |
-| 配方与工具 | [Plum](https://github.com/rime/plum)、[rime-cli / rime-plum](https://github.com/lotem/rime-cli) | 本地 Plum 脚本、外部命令和内置库按真实接入方式列出。可验证的提交可作为版本线索并标注 Git 提交。配方源和安装工具的版本分开 |
+| 配方与工具 | [Plum](https://github.com/rime/plum)、[rime-cli / rime-plum](https://github.com/lotem/rime-cli) | M4 接入后，“内置配方库”显示 `rime-plum` 的构建版本或提交。Plum 配方源单列来源与提交，检测到的外部 `rime-cli` 显示为可选工具 |
 | 脚本与模型 | 已安装的 Lua 脚本、语言模型和预测资源 | 用各自受管清单、版本或提交。可链接已确认的上游项目。本地自定义文件没有可核实链接时显示横线 |
 
 ### 状态和操作
@@ -30,7 +30,7 @@
 
 ## 常用快捷键
 
-### Rime GUI
+### 松烟墨
 
 | 操作 | macOS | Windows / Linux | 生效条件 |
 | --- | --- | --- | --- |
@@ -64,4 +64,3 @@
 2. 部署失败或结果未知时保留上一次可核验的绑定及状态。没有可信快照时显示“生效待确认”。上次已部署清单未启用该方案时解释原因，避免展示无效按键。
 3. 从关于页切换两个分组，再返回设置。验证暂存的主题、自动部署与备份策略仍在，关闭设置后无新增草稿。
 4. 在不同目标分别检查来源、按键修饰符、资料缺失提示、长文件名、日夜模式及 960 × 540 小窗口独立滚动。
-

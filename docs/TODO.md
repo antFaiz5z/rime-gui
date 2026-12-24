@@ -1,0 +1,59 @@
+# 松烟墨 开发待办与阶段验收
+
+这里跟踪仍需解决的产品问题和发行决策。每个阶段的 OpenSpec 提案说明交付范围，任务清单负责记录实施进度。验收依据见[产品定义 A01–A20](product-definition.md#10-验收基线)和[平台适配](platform-adapters.md)。
+
+## M0–M6 开发顺序
+
+| 阶段 | 实施清单 | 通过条件摘要 | 验收状态 |
+| --- | --- | --- | --- |
+| [M0 工程初始化](../openspec/changes/m0-bootstrap-workspace/proposal.md) | [工程与 CI](../openspec/changes/m0-bootstrap-workspace/tasks.md) | 三平台构建，真实桌面可在无 Rime 环境启动、报错及退出，配置目录不变 | [macOS 已验证，Windows/Linux 等待 GitHub CI](validation/m0.md) |
+| [M1 配置核心](../openspec/changes/m1-build-config-core/proposal.md) | [读写与恢复](../openspec/changes/m1-build-config-core/tasks.md) | 隔离目录候选数 5→7→5，最小补丁、真实引擎对照编译、并发冲突与中断恢复均通过 | [配置核心已验收](validation/m1.md) |
+| [M2 桌面工作台](../openspec/changes/m2-build-desktop-shell/proposal.md) | [窗口与组件](../openspec/changes/m2-build-desktop-shell/tasks.md) | 五项导航、共用控件、日夜主题、部署状态和至少一个真实桌面的中文组合输入通过 | [macOS 阶段已验收](validation/m2.md) |
+| [M3 配置功能](../openspec/changes/m3-implement-settings/proposal.md) | [配置与交互](../openspec/changes/m3-implement-settings/tasks.md) | 目录、作用域、复杂编辑器、自动部署、关于、备份与恢复联验，使用可控部署结果 | 待实施 |
+| [M4 资源管理](../openspec/changes/m4-manage-resources/proposal.md) | [方案、词库与扩展](../openspec/changes/m4-manage-resources/tasks.md) | 安装、启用、词库交换和移除可复现，失败可恢复，保护共享和手改文件 | 待实施 |
+| [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | 待实施 |
+| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A20 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | 待实施 |
+
+各阶段按前置交付推进。M0 的 macOS 实测和本地检查足以启动 M1。Windows 与 Linux 原生构建保留为 M0 待验收项，推送 GitHub 后用 CI 对应矩阵补齐。出现阻塞时，保留失败记录、修复后重测，未取得必需证据的阶段保持待验证或阻塞。M1–M4 可用合成目录和受控前端验证接口，M1 的引擎试编译及 M2 的原生输入检查须真实运行。四前端部署结果分别在 M5 验收。
+
+- [ ] **B01 · M0** 推送后查看 GitHub Actions 的 Windows 和 Linux 原生构建记录，确认使用同一提交和锁文件，记录运行链接并核销 M0 的 3.1 与 4.2。
+
+## 配置项完整性
+
+基线见[字段清单](README.md#字段清单)、[取值说明](catalogs/value-guide.md)和[复杂编辑器](design/setting-editors.md)。357 条目录记录中含模板、容器与交叉引用，不能直接用目录行数计算可写覆盖率。
+
+- [ ] **C01 · M3** 补齐 150 条前端记录的结构化中文标题。核对鼠须管 55、小狼毫 81、Fcitx5 9、IBus 5，验证中文搜索和原路径定位，目录新增项同步检查。
+- [ ] **C02 · M3，M5 复核** 逐项核实 `sync_dir` 和 `backup_config_files` 的读取方、作用域、版本与写入后果。留存固定源码和试验依据，未证实可写时保持只读并显示原因。
+- [ ] **C03 · M3** 将 OpenCC 转换方向、目标实例、开关和资源依赖做成引导表单，验证多实例互不覆盖及缺少资源提示。
+- [ ] **C04 · M3** 汇总快捷键的生效条件、处理顺序和来源，区分确定冲突与可能拦截，支持跳转原设置。
+- [ ] **C05 · M3 → M4** 分开编辑词典加载顺序、静态词典和用户学习库。先用合成目录检查循环引用与索引重建提示，再联验真实挂载及移除对学习数据的影响。
+- [ ] **C06 · M3** 以有序规则和输入样例验证复杂拼写变换。检查顺序、错误定位和未知规则保留，区分全拼、双拼和五笔的适用条件。
+
+## 原生技术验证
+
+- [ ] **N01 · M2 → M5** 在 Slint 测试中文预编辑、选词、候选窗跟随、字体回退、高 DPI 和多屏切换。先记录一个真实桌面，再补齐三平台及 Linux 各会话实测。 [M2 实测记录](validation/m2.md)
+- [x] **N02 · M1** 证明 YAML 最小修改保留注释、未知字段、顺序、引号和换行。覆盖新增、删除覆盖、文件并发变更与写入中断。 [验收记录](validation/m1.md)
+- [x] **N03 · M1** 用兼容引擎对照编译 `__include`、`__patch`、列表追加及位置操作。试编译失败不得污染原目录、同步目录或学习库。 [验收记录](validation/m1.md)
+- [ ] **N04 · M5** 分别实测 Squirrel、Weasel、Fcitx5-Rime、IBus-Rime 的部署触发、结果判断与恢复，明确已请求、成功、失败及待确认的证据差异。
+- [ ] **N05 · M5 → M6** 核实 macOS 目录授权、撤销授权、辅助程序与签名，复测选定分发渠道的权限及签名、公证要求。
+- [ ] **N06 · M0 → M6** 从引入依赖起记录版本与许可。按实际分发物核对 Slint、原生库、脚本、字体、词库和模型的分发条件与必要声明。
+
+## 发行前决策
+
+以下内容可后置。M6 需给出明确决策及依据，其中 R05–R07 可决定延期，并注明对用户的影响。
+
+- [ ] **R01 · M5 → M6** 根据实测确定最低 Windows、macOS 版本和 Linux 支持环境、架构及前端版本。
+- [ ] **R02 · M4 → M6** 依据配方与部署结果确定首批支持的输入方案、词典、扩展及版本组合。
+- [ ] **R03 · M0 → M6** 记录初始基线，确定代表设备、样本与性能预算，复测冷启动、进程内存、空闲 CPU/GPU、编辑及编译峰值、包体和安装体积。
+- [ ] **R04 · M6** 选择各平台安装包形式，验证干净环境安装、升级失败恢复、卸载和用户数据保留。
+- [ ] **R05 · M6** 决定品牌名称、标识和图标的交付范围，核对素材来源及许可。
+- [ ] **R06 · M6** 决定软件更新的交付方式和范围，明确手动升级与失败恢复路径。
+- [ ] **R07 · M6** 决定帮助中心范围和入口，核实已有关于页、快捷键、安装及故障说明可用。
+
+## 如何记录验收
+
+1. 开始阶段时核对前一阶段的报告。完成一项实施任务后，按对应 `tasks.md` 中的验证条件勾选。跨阶段 TODO 在最后一次必需验证通过后再勾选。
+2. 每阶段执行末组“阶段验证”，在 `docs/validation/m0.md` 至 `docs/validation/m6.md` 的对应文件记录结果。准备报告前先移除账号、本机路径、真实输入、私有词库、凭据和签名材料。
+3. 报告至少包含构建修订、系统与架构、前端与引擎版本、样本、命令或复现步骤、预期和实际结果、失败重测、未测项、关联编号及结论。标明模拟、隔离引擎和实机的证据来源。
+4. 同步验收状态及受影响的文档，运行 `python3 docs/validation/check-docs.py --write` 和 `python3 docs/validation/check-docs.py`。归档时同步本页的提案和任务链接。
+5. `openspec validate --all --strict` 检查规划文件。只有实际执行并通过必测用例后，才能把阶段标为通过。M6 验收完成后仍需单独确认公开发布。

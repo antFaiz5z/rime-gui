@@ -1,0 +1,86 @@
+import { Theme } from "theme.slint";
+
+export component Glyph inherits Rectangle {
+    in property <image> glyph;
+    in property <color> tint: Theme.muted;
+    in property <length> size: 15px;
+    width: size;
+    Image {
+        source: root.glyph; colorize: root.tint;
+        width: root.size; height: root.size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component WorkbenchButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> show-icon;
+    in property <bool> icon-only;
+    in property <bool> active: true;
+    in property <bool> emphasized;
+    in property <bool> selected;
+    in property <bool> leading;
+    in property <bool> flat;
+    in property <bool> split;
+    in property <bool> caption-control;
+    in property <bool> close-control;
+    in property <length> icon-size: 15px;
+    callback clicked();
+    callback cancelled();
+    private property <bool> close-hovered: root.close-control && root.active && hit.has-hover;
+    private property <color> ink: !root.active && !root.split ? Theme.disabled-text :
+        root.close-hovered ? (Theme.host-win ? #ffffff : Theme.danger) :
+        root.caption-control ? Theme.text :
+        root.emphasized || (root.leading && root.selected && Theme.host-mac) ? Theme.on-accent :
+        (root.leading || root.flat) && !hit.has-hover && !root.selected ? Theme.muted : Theme.text;
+    forward-focus: key-focus;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: active;
+    accessible-action-default => { if (root.active) { root.clicked(); } }
+    min-height: leading ? 31px : icon-only ? 26px : 27px;
+    border-radius: root.split || root.caption-control ? 0px : Theme.radius;
+    border-width: key-focus.has-focus ? 2px : (emphasized || flat || leading ? 0px : 1px);
+    border-color: key-focus.has-focus ? (root.split ? Theme.on-accent : Theme.focus) : Theme.strong-border;
+    background: root.close-hovered ? (Theme.host-win ? #c42b1c : Theme.danger-soft) :
+        root.emphasized ? (hit.has-hover ? Theme.accent-hover : Theme.accent) :
+        root.selected ? (root.leading && Theme.host-mac ? Theme.accent : Theme.selected) :
+        hit.has-hover ? Theme.hover : root.leading || root.flat ? transparent : Theme.control-bg;
+    if root.leading && root.selected && Theme.host-win : Rectangle {
+        x: 0; y: (parent.height - self.height) / 2;
+        width: 3px; height: 17px; border-radius: 2px;
+        background: Theme.accent;
+    }
+    key-focus := FocusScope {
+        enabled: root.active;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") { root.clicked(); return accept; }
+            if (event.text == Key.Escape) { root.cancelled(); }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.icon-only ? 5px : 9px;
+        padding-right: root.icon-only ? 5px : 9px;
+        spacing: root.leading ? 8px : 6px;
+        alignment: root.leading ? start : center;
+        if root.show-icon : Glyph {
+            glyph: root.icon; tint: root.ink; size: root.icon-size;
+        }
+        if !root.icon-only : Text {
+            text: root.label; font-size: root.leading ? 12.5px : 12px;
+            color: root.ink;
+            font-weight: root.selected ? 600 : root.emphasized ? 550 : 400;
+            vertical-alignment: center;
+            horizontal-alignment: root.leading ? left : center;
+            overflow: elide;
+        }
+    }
+    hit := TouchArea {
+        enabled: root.active;
+        mouse-cursor: root.caption-control ? MouseCursor.default : MouseCursor.pointer;
+        clicked => { key-focus.focus(); root.clicked(); }
+    }
+}

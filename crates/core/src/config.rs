@@ -1,0 +1,635 @@
+//! 将配置来源、草稿、试编译与实际保存绑定到同一个管理目标。
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, io,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    config_engine::{CompiledPreview, EngineCompiler, EngineError, EngineIdentity},
+    config_store::{Change, Snapshot, Store, StoreError, valid_filename},
+    config_yaml::{
+        ConfigValue, PatchEdit, YamlError, compiled_value, edit_patch, patch_fields, patch_value,
+    },
+};
+
+#[derive(
+    Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Frontend {
+    Squirrel,
+    Weasel,
+    Fcitx5,
+    IBus,
+}
+
+impl Frontend {
+    pub fn yaml_override(self) -> Option<&'static str> {
+        match self {
+            Self::Squirrel => Some("squirrel.custom.yaml"),
+            Self::Weasel => Some("weasel.custom.yaml"),
+            Self::Fcitx5 | Self::IBus => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ConfigTarget {
+    directory: PathBuf,
+    pub frontend: Frontend,
+    pub schema: String,
+    pub instance: String,
+}
+
+impl ConfigTarget {
+    pub fn new(
+        store: &Store,
+        frontend: Frontend,
+        schema: &str,
+        instance: &str,
+    ) -> Result<Self, ConfigError> {
+        if schema.is_empty()
+            || !schema
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || instance.is_empty()
+        {
+            return Err(ConfigError::InvalidTarget);
+        }
+        Ok(Self {
+            directory: store.root().to_path_buf(),
+            frontend,
+            schema: schema.into(),
+            instance: instance.into(),
+        })
+    }
+
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Scope {
+    Global,
+    Schema,
+    Frontend,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Field {
+    /// 包括组件实例的规范 Rime 配置路径。
+    pub path: String,
+    pub component: String,
+    /// 只有确认方案引入全局配置的字段才允许显示全局继承。
+    pub inherits_global: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ValueSource {
+    Explicit { file: String, value: ConfigValue },
+    Inherited { file: String, value: ConfigValue },
+    Unset,
+    ReadOnly(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EffectiveValue {
+    Confirmed(Option<ConfigValue>),
+    Unknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldState {
+    pub component: String,
+    pub source: ValueSource,
+    pub effective: EffectiveValue,
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    InvalidTarget,
+    MissingBaseline(String),
+    UnsupportedStorage,
+    UnverifiedScope(String),
+    MissingInitialSnapshot,
+    InvalidUtf8,
+    Store(StoreError),
+    Yaml(YamlError),
+    Engine(EngineError),
+    Io(io::Error),
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidTarget => write!(f, "管理目标不一致或方案标识无效"),
+            Self::MissingBaseline(name) => write!(f, "文件不在本次读取范围：{name}"),
+            Self::UnsupportedStorage => write!(f, "当前前端存储需要专用适配器"),
+            Self::UnverifiedScope(name) => write!(f, "试编译未覆盖此配置文件：{name}"),
+            Self::MissingInitialSnapshot => write!(f, "当前目标没有初始备份"),
+            Self::InvalidUtf8 => write!(f, "配置文件不是可编辑的 UTF-8 文本"),
+            Self::Store(error) => write!(f, "{error}"),
+            Self::Yaml(error) => write!(f, "{error}"),
+            Self::Engine(error) => write!(f, "{error}"),
+            Self::Io(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+impl From<StoreError> for ConfigError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+impl From<YamlError> for ConfigError {
+    fn from(error: YamlError) -> Self {
+        Self::Yaml(error)
+    }
+}
+impl From<EngineError> for ConfigError {
+    fn from(error: EngineError) -> Self {
+        Self::Engine(error)
+    }
+}
+impl From<io::Error> for ConfigError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+pub struct ChangePlan {
+    target: ConfigTarget,
+    baseline: BTreeMap<String, Option<Vec<u8>>>,
+    updated: BTreeMap<String, Option<Vec<u8>>>,
+}
+
+impl ChangePlan {
+    pub fn capture(
+        store: &Store,
+        target: ConfigTarget,
+        names: &[String],
+    ) -> Result<Self, ConfigError> {
+        if store.root() != target.directory {
+            return Err(ConfigError::InvalidTarget);
+        }
+        let baseline = store.read(names)?.files;
+        Ok(Self {
+            target,
+            baseline,
+            updated: BTreeMap::new(),
+        })
+    }
+
+    pub fn target(&self) -> &ConfigTarget {
+        &self.target
+    }
+
+    pub fn bytes(&self, name: &str) -> Result<Option<&[u8]>, ConfigError> {
+        self.updated
+            .get(name)
+            .or_else(|| self.baseline.get(name))
+            .map(|state| state.as_deref())
+            .ok_or_else(|| ConfigError::MissingBaseline(name.into()))
+    }
+
+    fn text(&self, name: &str) -> Result<Option<&str>, ConfigError> {
+        self.bytes(name)?
+            .map(|bytes| std::str::from_utf8(bytes).map_err(|_| ConfigError::InvalidUtf8))
+            .transpose()
+    }
+
+    fn file_for(&self, scope: Scope) -> Result<String, ConfigError> {
+        match scope {
+            Scope::Global => Ok("default.custom.yaml".into()),
+            Scope::Schema => Ok(format!("{}.custom.yaml", self.target.schema)),
+            Scope::Frontend => self
+                .target
+                .frontend
+                .yaml_override()
+                .map(str::to_owned)
+                .ok_or(ConfigError::UnsupportedStorage),
+        }
+    }
+
+    pub fn inspect(
+        &self,
+        scope: Scope,
+        field: &Field,
+        deployed: Option<&crate::deployment::ConfirmedConfig>,
+    ) -> FieldState {
+        let source = self
+            .source(scope, field)
+            .unwrap_or_else(|error| ValueSource::ReadOnly(error.to_string()));
+        let effective = deployed
+            .filter(|state| scope != Scope::Frontend && state.target() == &self.target)
+            .and_then(|state| compiled_value(state.yaml(), &field.path).ok())
+            .map_or(EffectiveValue::Unknown, EffectiveValue::Confirmed);
+        FieldState {
+            component: field.component.clone(),
+            source,
+            effective,
+        }
+    }
+
+    fn source(&self, scope: Scope, field: &Field) -> Result<ValueSource, ConfigError> {
+        let file = self.file_for(scope)?;
+        if let Some(value) = self.value_in(&file, field)? {
+            return Ok(ValueSource::Explicit { file, value });
+        }
+        if scope == Scope::Schema && field.inherits_global {
+            let global = self.file_for(Scope::Global)?;
+            if let Some(value) = self.value_in(&global, field)? {
+                return Ok(ValueSource::Inherited {
+                    file: global,
+                    value,
+                });
+            }
+        }
+        Ok(ValueSource::Unset)
+    }
+
+    fn value_in(&self, file: &str, field: &Field) -> Result<Option<ConfigValue>, ConfigError> {
+        match self.text(file)? {
+            Some(text) => Ok(patch_value(text, &field.path)?),
+            None => Ok(None),
+        }
+    }
+
+    pub fn edit(
+        &mut self,
+        scope: Scope,
+        field: &Field,
+        action: &PatchEdit,
+    ) -> Result<(), ConfigError> {
+        let file = self.file_for(scope)?;
+        self.edit_overlay(&file, &field.path, action)
+    }
+
+    pub(crate) fn edit_overlay(
+        &mut self,
+        file: &str,
+        path: &str,
+        action: &PatchEdit,
+    ) -> Result<(), ConfigError> {
+        let mut updated = edit_patch(self.text(file)?, path, action)?;
+        if self.baseline[file].is_none()
+            && matches!(action, PatchEdit::Inherit)
+            && let Some(source) = updated.as_deref()
+            && patch_fields(source)?.is_empty()
+        {
+            updated = None;
+        }
+        self.replace(file, updated.map(String::into_bytes))
+    }
+
+    pub(crate) fn replace(
+        &mut self,
+        file: &str,
+        updated: Option<Vec<u8>>,
+    ) -> Result<(), ConfigError> {
+        let original = self
+            .baseline
+            .get(file)
+            .ok_or_else(|| ConfigError::MissingBaseline(file.into()))?;
+        if &updated == original {
+            self.updated.remove(file);
+        } else {
+            self.updated.insert(file.into(), updated);
+        }
+        Ok(())
+    }
+
+    pub fn preview(&self) -> impl Iterator<Item = Change> + '_ {
+        self.updated.iter().map(|(name, updated)| Change {
+            file: name.clone(),
+            before: self.baseline[name].clone(),
+            after: updated.clone(),
+        })
+    }
+
+    pub fn try_compile(
+        self,
+        compiler: &EngineCompiler,
+        required_engine: &EngineIdentity,
+        shared_sources: &BTreeMap<String, String>,
+    ) -> Result<ValidatedPlan, ConfigError> {
+        let mut sources = shared_sources.clone();
+        if sources.keys().any(|key| !valid_filename(key)) {
+            return Err(ConfigError::InvalidTarget);
+        }
+        for name in self.baseline.keys() {
+            if let Some(text) = self.text(name)? {
+                sources.insert(name.clone(), text.into());
+            } else if name.ends_with(".custom.yaml") {
+                sources.remove(name);
+            }
+        }
+        let schema_override = self.file_for(Scope::Schema)?;
+        for name in self.updated.keys() {
+            if name != "default.custom.yaml" && name != &schema_override {
+                return Err(ConfigError::UnverifiedScope(name.clone()));
+            }
+        }
+        let preview = compiler.compile(&sources, &self.target.schema, required_engine)?;
+        Ok(ValidatedPlan {
+            plan: self,
+            preview,
+        })
+    }
+}
+
+pub struct ValidatedPlan {
+    plan: ChangePlan,
+    preview: CompiledPreview,
+}
+
+impl ValidatedPlan {
+    pub fn preview(&self) -> &CompiledPreview {
+        &self.preview
+    }
+
+    pub fn target(&self) -> &ConfigTarget {
+        self.plan.target()
+    }
+
+    pub fn changes(&self) -> impl Iterator<Item = Change> + '_ {
+        self.plan.preview()
+    }
+
+    pub(crate) fn expected_files(&self) -> BTreeMap<String, Option<Vec<u8>>> {
+        self.plan
+            .baseline
+            .iter()
+            .map(|(name, before)| {
+                (
+                    name.clone(),
+                    self.plan.updated.get(name).unwrap_or(before).clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// 消费同一个试编译计划。存储层再次核对完整的读取范围。
+    pub fn apply(self, store: &Store) -> Result<Option<Snapshot>, ConfigError> {
+        if store.root() != self.plan.target.directory {
+            return Err(ConfigError::InvalidTarget);
+        }
+        let changed = !self.plan.updated.is_empty();
+        let changes: Vec<_> = self
+            .plan
+            .baseline
+            .iter()
+            .map(|(name, before)| Change {
+                file: name.clone(),
+                before: before.clone(),
+                after: self.plan.updated.get(name).unwrap_or(before).clone(),
+            })
+            .collect();
+        let saved = store.apply(&changes)?;
+        Ok(changed.then_some(saved))
+    }
+}
+
+pub struct RestorePreview {
+    pub plan: ChangePlan,
+    pub conflicts: Vec<String>,
+    pub outside_scope: Vec<String>,
+}
+
+pub fn prepare_restore(
+    store: &Store,
+    target: ConfigTarget,
+    baseline_files: &[String],
+    selected_revision: Option<&str>,
+    accepted_conflicts: &BTreeSet<String>,
+) -> Result<RestorePreview, ConfigError> {
+    let selected = match selected_revision {
+        Some(id) => store.load_snapshot(id)?,
+        None => store
+            .initial()?
+            .ok_or(ConfigError::MissingInitialSnapshot)?,
+    };
+    let mut plan = ChangePlan::capture(store, target, baseline_files)?;
+    let last_expected = store.last_expected()?;
+    let mut conflicts = Vec::new();
+    let mut outside_scope = Vec::new();
+    for (name, desired) in selected.files {
+        let Some(current) = plan.baseline.get(&name) else {
+            outside_scope.push(name);
+            continue;
+        };
+        if current == &desired {
+            continue;
+        }
+        if last_expected.get(&name) != Some(current) && !accepted_conflicts.contains(&name) {
+            conflicts.push(name);
+            continue;
+        }
+        plan.replace(&name, desired)?;
+    }
+    Ok(RestorePreview {
+        plan,
+        conflicts,
+        outside_scope,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, time::Duration};
+
+    fn field(path: &str, component: &str, inherits_global: bool) -> Field {
+        Field {
+            path: path.into(),
+            component: component.into(),
+            inherits_global,
+        }
+    }
+
+    #[test]
+    fn read_and_edit_preserve_context_and_leave_files_unchanged() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("user");
+        fs::create_dir(&root).unwrap();
+        let saved = b"# newlines\r\npatch:\r\n  menu/page_size: 5 # active\r\n  translator/tone: 'keep'\r\n";
+        fs::write(root.join("default.custom.yaml"), saved).unwrap();
+        let store = Store::open(&root, fixture.path().join("state")).unwrap();
+        let target = ConfigTarget::new(&store, Frontend::Squirrel, "luna_pinyin", "test").unwrap();
+        let names = vec![
+            "default.custom.yaml".into(),
+            "luna_pinyin.custom.yaml".into(),
+        ];
+        let mut draft = ChangePlan::capture(&store, target.clone(), &names).unwrap();
+        let page = field("menu/page_size", "menu", true);
+        let unrelated = field("menu/page_size", "other", false);
+        assert_eq!(
+            draft.inspect(Scope::Schema, &page, None).source,
+            ValueSource::Inherited {
+                file: "default.custom.yaml".into(),
+                value: ConfigValue::Integer(5)
+            }
+        );
+        assert_eq!(
+            draft.inspect(Scope::Schema, &unrelated, None).source,
+            ValueSource::Unset
+        );
+        assert_eq!(
+            draft.inspect(Scope::Schema, &page, None).effective,
+            EffectiveValue::Unknown
+        );
+        draft
+            .edit(
+                Scope::Schema,
+                &page,
+                &PatchEdit::Set(ConfigValue::Integer(7)),
+            )
+            .unwrap();
+        assert_eq!(draft.preview().count(), 1);
+        assert!(!root.join("luna_pinyin.custom.yaml").exists());
+        draft
+            .edit(Scope::Schema, &page, &PatchEdit::Inherit)
+            .unwrap();
+        // 持续草稿编辑应与原本未应用的状态相同，不创建一个空覆盖文件。
+        assert_eq!(draft.preview().count(), 0);
+        assert_eq!(fs::read(root.join("default.custom.yaml")).unwrap(), saved);
+        let other = fixture.path().join("other");
+        fs::create_dir(&other).unwrap();
+        let foreign = Store::open(&other, fixture.path().join("state2")).unwrap();
+        assert!(matches!(
+            ChangePlan::capture(&foreign, target, &names),
+            Err(ConfigError::InvalidTarget)
+        ));
+    }
+
+    #[test]
+    fn actual_engine_validates_saved_plan_and_restore() {
+        let Some(executable) = std::env::var_os("RIME_GUI_TEST_DEPLOYER") else {
+            return;
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("user");
+        fs::create_dir(&root).unwrap();
+        let lookup_file = "luna_pinyin.custom.yaml";
+        let existing = b"# one\npatch:\n  menu/page_size: 5 # five\n  style/custom: 'keep'\n";
+        fs::write(root.join(lookup_file), existing).unwrap();
+        fs::create_dir(root.join("synthetic.userdb")).unwrap();
+        fs::write(root.join("synthetic.userdb/KEEP"), b"fixture").unwrap();
+        let store = Store::open(&root, fixture.path().join("state")).unwrap();
+        let target = ConfigTarget::new(&store, Frontend::Squirrel, "luna_pinyin", "test").unwrap();
+        let sources = BTreeMap::from([(
+            "luna_pinyin.schema.yaml".into(),
+            "schema:\n  schema_id: luna_pinyin\n  name: Fixture\nmenu:\n  page_size: 5\n".into(),
+        )]);
+        let engine = EngineIdentity {
+            version: std::env::var("RIME_GUI_TEST_ENGINE_VERSION").unwrap(),
+            modules: Vec::new(),
+        };
+        let compiler =
+            EngineCompiler::new(executable.into(), engine.clone(), Duration::from_secs(6)).unwrap();
+        let names = vec![lookup_file.into(), "default.custom.yaml".into()];
+        let mut plan = ChangePlan::capture(&store, target.clone(), &names).unwrap();
+        let field = field("menu/page_size", "menu", true);
+        plan.edit(
+            Scope::Schema,
+            &field,
+            &PatchEdit::Set(ConfigValue::Integer(7)),
+        )
+        .unwrap();
+        let validated = plan.try_compile(&compiler, &engine, &sources).unwrap();
+        assert_eq!(
+            compiled_value(&validated.preview().compiled_yaml, &field.path).unwrap(),
+            Some(ConfigValue::Integer(7))
+        );
+        use crate::deployment::{
+            DeploymentAdapter, DeploymentBook, DeploymentResult, DeploymentStatus, DeploymentTicket,
+        };
+        #[derive(Default)]
+        struct Accepted(usize);
+        impl DeploymentAdapter for Accepted {
+            fn request(&mut self, _: &DeploymentTicket) -> DeploymentResult {
+                self.0 += 1;
+                DeploymentResult::Accepted
+            }
+        }
+        let mut adapter = Accepted::default();
+        let expected = validated.preview().compiled_yaml.clone();
+        let mut deployments = DeploymentBook::default();
+        deployments.apply(&store, validated).unwrap();
+        let saved = fs::read(root.join(lookup_file)).unwrap();
+        assert_eq!(
+            saved,
+            b"# one\npatch:\n  menu/page_size: 7 # five\n  style/custom: 'keep'\n"
+        );
+        assert!(deployments.confirmed(&target).is_none());
+
+        // 模拟外部编辑。部署器必须在请求发出前发现文件不匹配。
+        fs::write(root.join(lookup_file), b"patch:\n  menu/page_size: 9\n").unwrap();
+        assert!(
+            deployments
+                .request_saved(&store, &target, &mut adapter)
+                .is_err()
+        );
+        assert_eq!(adapter.0, 0);
+        let conflict =
+            prepare_restore(&store, target.clone(), &names, None, &BTreeSet::new()).unwrap();
+        assert_eq!(conflict.conflicts, [lookup_file]);
+        assert_eq!(conflict.plan.preview().count(), 0);
+        fs::write(root.join(lookup_file), &saved).unwrap();
+        let ticket = deployments
+            .request_saved(&store, &target, &mut adapter)
+            .unwrap();
+        assert_eq!(
+            deployments.status(&target),
+            Some(DeploymentStatus::Requested)
+        );
+        assert!(deployments.confirmed(&target).is_none());
+        assert!(deployments.complete(
+            &ticket,
+            DeploymentResult::Confirmed {
+                observed_yaml: expected
+            }
+        ));
+        assert_eq!(
+            deployments.status(&target),
+            Some(DeploymentStatus::Confirmed)
+        );
+
+        let revision = store.snapshot(&names, "manual").unwrap();
+        let maintenance = deployments.pause_for_maintenance(&target).unwrap();
+        let proposed =
+            prepare_restore(&store, target.clone(), &names, None, &BTreeSet::new()).unwrap();
+        assert!(proposed.conflicts.is_empty());
+        let restore = proposed
+            .plan
+            .try_compile(&compiler, &engine, &sources)
+            .unwrap();
+        assert_eq!(
+            compiled_value(&restore.preview().compiled_yaml, &field.path).unwrap(),
+            Some(ConfigValue::Integer(5))
+        );
+        deployments
+            .apply_maintenance(&maintenance, &store, restore)
+            .unwrap();
+        deployments
+            .finish_maintenance(&store, maintenance, true, &mut adapter)
+            .unwrap();
+        assert_eq!(adapter.0, 2);
+        assert_eq!(fs::read(root.join(lookup_file)).unwrap(), existing);
+        assert_eq!(
+            fs::read(root.join("synthetic.userdb/KEEP")).unwrap(),
+            b"fixture"
+        );
+        let from_history =
+            prepare_restore(&store, target, &names, Some(&revision.id), &BTreeSet::new()).unwrap();
+        assert_eq!(
+            from_history.plan.preview().next().unwrap().after,
+            Some(saved)
+        );
+    }
+}

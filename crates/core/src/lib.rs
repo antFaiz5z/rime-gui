@@ -1,0 +1,54 @@
+pub mod config;
+pub mod config_engine;
+pub mod config_store;
+pub mod config_yaml;
+pub mod deployment;
+pub mod migration;
+
+use std::{fs, path::Path};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TargetState {
+    NoTarget,
+    Unavailable,
+    PendingValidation,
+}
+
+impl TargetState {
+    /// 只核对目录是否可读。确认前端和配置归属由后续的目标发现负责。
+    pub fn inspect(directory: Option<&Path>) -> Self {
+        match directory {
+            None => Self::NoTarget,
+            Some(path) if fs::read_dir(path).is_ok() => Self::PendingValidation,
+            Some(_) => Self::Unavailable,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_selection_requires_no_filesystem_access() {
+        assert_eq!(TargetState::inspect(None), TargetState::NoTarget);
+    }
+
+    #[test]
+    fn a_file_is_not_a_usable_directory() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert_eq!(
+            TargetState::inspect(Some(&manifest)),
+            TargetState::Unavailable
+        );
+    }
+
+    #[test]
+    fn a_readable_directory_still_requires_target_validation() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            TargetState::inspect(Some(directory)),
+            TargetState::PendingValidation
+        );
+    }
+}

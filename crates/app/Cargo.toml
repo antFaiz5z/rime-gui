@@ -1,0 +1,18 @@
+[package]
+name = "rime-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rime-gui-core = { path = "../core" }
+slint.workspace = true
+tempfile = "3.27.0"
+
+[build-dependencies]
+slint-build.workspace = true
+
+[[test]]
+name = "native_layout"
+harness = false

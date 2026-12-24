@@ -1,0 +1,36 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // 与 HTML 设计稿的石墨主题共用尺寸和语义颜色。
+    in-out property <int> host-style;
+    out property <bool> host-mac: host-style == 0;
+    out property <bool> host-win: host-style == 1;
+    private property <color> host-surface: Palette.background;
+    out property <bool> is-dark: Palette.color-scheme == ColorScheme.unknown ?
+        host-surface.to-oklch().lightness < 0.5 :
+        Palette.color-scheme == ColorScheme.dark;
+    out property <color> surface: is-dark ? #18191c : #ffffff;
+    out property <color> surface-alt: is-dark ? #232529 : #f2f3f5;
+    out property <color> surface-rail: is-dark ? #141518 : #e7e8eb;
+    out property <color> surface-raised: is-dark ? #2a2c31 : #ffffff;
+    out property <color> control-bg: is-dark ? #2e3036 : #ffffff;
+    out property <color> text: is-dark ? #eceef2 : #18191b;
+    out property <color> muted: is-dark ? #a0a6b0 : #5c6066;
+    out property <color> subtle: is-dark ? #787e88 : #767b82;
+    out property <color> disabled-text: is-dark ? #5e646e : #9aa0a6;
+    out property <color> border: is-dark ? #eceef21c : #18191b1a;
+    out property <color> strong-border: is-dark ? #eceef23d : #18191b3d;
+    out property <color> hover: is-dark ? #ffffff0e : #18191b0b;
+    out property <color> selected: is-dark ? #b8b8c22e : #48484e1f;
+    out property <color> branch-bg: is-dark ? #1f2024 : #f7f8f9;
+    out property <color> accent: is-dark ? #b8b8c2 : #48484e;
+    out property <color> accent-hover: is-dark ? #ccced6 : #36363b;
+    out property <color> on-accent: is-dark ? #18191b : #ffffff;
+    out property <color> danger: is-dark ? #f29894 : #b3261e;
+    out property <color> danger-soft: is-dark ? #2e1717 : #feeceb;
+    out property <color> warning: is-dark ? #f5b942 : #9a5700;
+    out property <color> tree-line: is-dark ? #eceef233 : #18191b33;
+    out property <color> focus: accent;
+    out property <string> mono: host-mac ? "Menlo" : host-win ? "Consolas" : "Liberation Mono";
+    out property <length> radius: host-mac ? 6px : host-win ? 4px : 8px;
+}

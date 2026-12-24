@@ -1,4 +1,4 @@
-# 参与 Rime GUI
+# 参与松烟墨
 
 欢迎反馈输入法兼容性问题、补充设置项说明、改进交互和提交代码。一个 Issue 或 Pull Request 聚焦一个问题，方便复现和验证。
 
@@ -6,7 +6,7 @@
 
 请在 GitHub Issues 中说明以下信息。
 
-- 操作系统、Rime GUI 版本、输入法前端及版本。涉及插件时，附上相关模块及 librime 版本。无法确认的版本写「未知」即可。
+- 操作系统、松烟墨版本、输入法前端及版本。涉及插件时，附上相关模块及 librime 版本。无法确认的版本写「未知」即可。
 - 所选输入方案、设置的写入范围、复现步骤，以及预期和实际结果。说明问题出现在编辑、部署还是部署后的输入阶段。
 - 如需配置片段，使用虚构内容构造最小复现。公开前移除用户名、主机名、绝对路径、同步地址、令牌和输入记录。检查截图中的候选词、通知和其他窗口。
 
@@ -19,9 +19,37 @@
 3. 行为发生变化时，按[文档维护约定](docs/README.md#文档维护约定)同步相关规则与验收记录。界面变更对照[交互说明](docs/design/README.md)，可在浏览器中打开本地 `docs/design/index.html` 检查交互。
 4. 运行相关测试，在 Pull Request 中写明改动原因、验证步骤、覆盖的平台和未验证的部分。涉及设置项时，说明取值含义、作用域和上游依据。
 
-在仓库根目录使用 Python 3 运行文档检查。
+### 构建与测试
+
+安装 [rustup](https://rustup.rs/) 和 Python 3。在仓库根目录运行 `rustup show`，由 `rust-toolchain.toml` 选择 Rust 1.100.0、rustfmt 和 Clippy。Cargo 使用已锁定的 Slint 1.19.1。
+
+| 系统 | 构建依赖 |
+| --- | --- |
+| Windows | 使用 MSVC Rust 目标，安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」工作负载及 Windows SDK。 |
+| macOS | 安装 Xcode 或 Command Line Tools，可用 `xcode-select --install` 安装后者。 |
+| Linux | 安装 C/C++ 工具链、`pkg-config` 和 X11、Wayland、Fontconfig 开发包。实际运行需要可用的 X11 或 Wayland 桌面会话。 |
+
+Ubuntu 24.04 的依赖安装命令如下。
 
 ```sh
+sudo apt-get update
+sudo apt-get install build-essential pkg-config libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libwayland-dev libfontconfig1-dev
+```
+
+从项目根目录构建和启动。没有已验证的 Rime 目标时，工作台仍可打开。使用 `--sample` 可在临时目录编辑合成配置并预览补丁。可选的 `--config-dir` 检查目录是否可读。
+
+```sh
+cargo build --workspace --locked
+cargo run --locked -p rime-gui
+cargo run --locked -p rime-gui -- --sample
+```
+
+在提交前运行以下检查。Rust 测试无需安装输入法或启动桌面会话。
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 python3 docs/validation/check-docs.py
 ```
 

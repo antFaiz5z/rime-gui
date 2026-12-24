@@ -49,6 +49,7 @@ custom_phrase.txt
 *.table.bin
 *.reverse.bin
 *.rime-config.zip
+*.rime-config.json
 *.rime-backup.zip
 *.backup.zip
 

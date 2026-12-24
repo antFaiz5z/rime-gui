@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  checks:
+    name: 格式、静态检查与无界面测试
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 安装 Linux 桌面构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libwayland-dev libfontconfig1-dev
+      - name: 准备仓库指定的 Rust 工具链
+        run: rustup show
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: 检查 Rust 格式
+        run: cargo fmt --all -- --check
+      - name: 检查 Rust 诊断
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: 运行无界面测试
+        run: cargo test --workspace --locked
+      - name: 检查文档与字段目录
+        run: python3 docs/validation/check-docs.py
+      - name: 核对锁文件未变化
+        run: git diff --exit-code -- Cargo.lock
+
+  native-build:
+    name: 原生构建 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 安装 Linux 桌面构建依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxi-dev libwayland-dev libfontconfig1-dev
+      - name: 准备仓库指定的 Rust 工具链
+        run: rustup show
+      - name: 原生构建工作区
+        run: cargo build --workspace --locked
+      - name: 核对锁文件未变化
+        run: git diff --exit-code -- Cargo.lock

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rime GUI · 交互设计稿 1.3</title>
+<title>松烟墨（rime-gui） · 交互设计稿 1.3</title>
 <link rel="icon" href="data:,">
 <style>
 :root{
@@ -128,6 +128,19 @@ hr{border:none;border-top:1px solid var(--border);margin:6px 0}
 #commands,#status,#nav,#panel{background:var(--surface-alt)}
 #commands{height:40px;flex:none;border-bottom:1px solid var(--border);padding:0 10px;gap:14px;justify-content:space-between}
 #context,#tools{flex:none;gap:7px}
+#command-start{display:flex;align-items:center;flex:none;gap:14px}
+#command-end{display:flex;align-items:center;align-self:stretch;flex:none;gap:10px}
+#window-slot{display:none;width:70px;flex:none;align-items:center;gap:9px;pointer-events:none;transform:translate(-1px,-3.5px)}
+#window-slot i{display:block;width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002}
+#window-slot i:nth-child(1){background:#FF5F57}#window-slot i:nth-child(2){background:#FEBC2E}#window-slot i:nth-child(3){background:#28C840}
+[data-host=mac] #window-slot{display:flex}
+#window-controls{display:flex;align-self:stretch;flex:none;gap:0;margin-right:-10px;pointer-events:none}
+#window-controls span{width:30px;display:flex;align-items:center;justify-content:center;color:var(--text)}
+[data-host=win] #window-controls span{width:46px}
+[data-host=mac] #window-controls{display:none}
+#commands{user-select:none}
+#commands .query{min-width:80px}
+
 .dir{color:var(--muted);font-size:10.5px}
 .query{max-width:415px;padding:0 7px;gap:6px;color:var(--muted)}
 .query input,#test,.step input{border:0;background:none;outline:0;color:var(--text);width:100%;padding:0}
@@ -300,6 +313,7 @@ dialog>.body{overflow:auto;overflow-wrap:anywhere;min-height:0}
  #panel{position:absolute;top:0;bottom:0;right:0;z-index:3;box-shadow:var(--shadow)}
  .dir{display:none}
  #commands{gap:8px}
+ #command-start{gap:8px}
  .demo,#review-tools .sep{display:none}
 }
 @media(max-width:1200px){
@@ -464,15 +478,25 @@ dialog>.body{overflow:auto;overflow-wrap:anywhere;min-height:0}
 </head>
 <body>
 <header id="review">
-  <div class="brand line"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8 25V7h8c4 0 7 2 7 6s-3 6-7 6h-3m3 0 6 6M12 11v14" stroke="var(--surface)" stroke-width="2.2" fill="none" stroke-linejoin="round"/><circle cx="24.4" cy="7.6" r="1.4" fill="var(--surface)"/></svg><b>Rime GUI</b><span class="muted">交互设计稿</span><code>1.3</code></div>
+  <div class="brand line"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8 25V7h8c4 0 7 2 7 6s-3 6-7 6h-3m3 0 6 6M12 11v14" stroke="var(--surface)" stroke-width="2.2" fill="none" stroke-linejoin="round"/><circle cx="24.4" cy="7.6" r="1.4" fill="var(--surface)"/></svg><b>松烟墨（rime-gui）</b><span class="muted">交互设计稿</span><code>1.3</code></div>
   <nav class="views line" aria-label="设计稿目录"><button data-act="view" data-id="app">交互预览</button><button data-act="view" data-id="components">组件规范</button><button data-act="view" data-id="flows">交互说明</button></nav>
   <div id="review-tools" class="line"></div>
 </header>
 <div id="app">
   <header id="commands" class="line">
-    <div id="context" class="line"></div>
+    <div id="command-start">
+      <div id="window-slot" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div id="context" class="line"></div>
+    </div>
     <div class="query line grow"><label for="q" id="mag"></label><input id="q" type="search" autocomplete="off" aria-label="搜索当前页面"><kbd id="hotkey"></kbd></div>
+    <div id="command-end">
     <div id="tools" class="line"></div>
+    <div id="window-controls" aria-hidden="true" title="原生应用的窗口控制区域">
+      <span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M1 6h10"/></svg></span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><rect x="1.5" y="1.5" width="9" height="9"/></svg></span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m1.5 1.5 9 9m-9 0 9-9"/></svg></span>
+    </div>
+    </div>
   </header>
   <div id="panes">
     <nav id="rail" aria-label="主导航与全局工具"></nav>
@@ -3244,7 +3268,7 @@ const About=(()=>{
    return [['前端与引擎',core],['原生插件',plugins],['配方与工具',tools],['脚本与模型',assets]];
  }
  function summary(){
-   return ['Rime GUI · 离线设计示例',names[env.id][2]+' · '+names[env.id][0],...inventory().flatMap(([group,items])=>[group,...items.map(([name,version])=>name+'  '+version)])].join('\n');
+   return ['松烟墨（rime-gui） · 离线设计示例',names[env.id][2]+' · '+names[env.id][0],...inventory().flatMap(([group,items])=>[group,...items.map(([name,version])=>name+'  '+version)])].join('\n');
  }
  function versions(){
    return inventory().map(([group,rows])=>`<section class="ab-section"><h3>${group}</h3>${rows.map(([name,value,source,slug])=>`<div class="ab-row"><div><b>${esc(name)}</b><small>${esc(source)}</small></div><span class="ab-version ${/^\d/.test(value)?'mono':'muted'}">${esc(value)}</span>${slug?`<a href="https://github.com/${slug}" aria-label="打开 ${esc(name)} 的项目主页" target="_blank" rel="noopener noreferrer">项目${icon('arrow',12)}</a>`:'<span class="muted ab-local">—</span>'}</div>`).join('')}</section>`).join('');
@@ -3302,7 +3326,7 @@ const About=(()=>{
    const label=checked?'上次已部署 r'+env.deployed:'生效待确认';
    const message=!checked?'此目标尚无可核实的部署结果。请从前端核对实际按键。':!enabled?'此方案未在上次部署的方案清单中启用。':env.busy||env.outcome||env.revision!==env.deployed?'当前部署结果待核对。仅列出上次确认的绑定。':'按处理顺序列出绑定。实际输入还取决于活动方案和应用环境。';
    const rows=checked&&enabled?inputKeys():[];
-   return `<section class="ab-section"><h3>Rime GUI <span>${esc(names[env.id][2])}</span></h3>${shortcutRows(appKeys())}</section>
+   return `<section class="ab-section"><h3>松烟墨 <span>${esc(names[env.id][2])}</span></h3>${shortcutRows(appKeys())}</section>
    <section class="ab-section"><h3>输入法 · ${esc(schemaName(env.schema))} <span>${esc(label)}</span></h3><p class="ab-note">${esc(message)}${count()?' 草稿未计入。':''}</p>${shortcutRows(rows)}</section>`;
  }
  function draw(){
@@ -3316,7 +3340,7 @@ const About=(()=>{
  function open(){
    pending={theme:$('#pref-theme').value,limit:$('#pref-limit').value,auto:$('#pref-auto').getAttribute('aria-checked')};
    tab='versions';time=new Date().toLocaleTimeString('zh-CN',{hour12:false});
-   dialog('关于 Rime GUI',`<div class="ab-head"><div class="line"><b>${esc(names[env.id][0])} · ${esc(names[env.id][2])}</b><span class="grow"></span><small>设计稿 v1.3 · 示例数据</small></div>
+   dialog('关于松烟墨',`<div class="ab-head"><div class="line"><b>${esc(names[env.id][0])} · ${esc(names[env.id][2])}</b><span class="grow"></span><small>设计稿 v1.3 · 示例数据</small></div>
    <div class="ab-tabs line" role="group" aria-label="关于页面">${btn('ab-tab',icon('box',14)+'组件版本','','versions','autofocus')}${btn('ab-tab',icon('keyboard',15)+'常用快捷键','','shortcuts')}</div></div>
    <div id="ab-content" tabindex="0" aria-label="关于详情"></div>`,`${btn('ab-back',icon('left',12)+'返回设置','quiet')}<div id="ab-footer" class="line grow"></div>`);
    draw();
@@ -3370,7 +3394,7 @@ function preferences(){
     <button id="pref-auto" class="switch-hit" role="switch" data-act="pref-toggle" aria-label="配置修改即部署" aria-describedby="auto-help" aria-checked="${env.auto}" ${unavailable?'disabled':''}><span class="toggle"></span></button></div>
    <label class="line pref-row"><span class="grow"><b>备份策略</b><small>下次写入时整理自动备份。初始版本、手动备份和导入或回滚前的备份始终保留。</small></span>
     ${select('pref-limit','备份策略',env.retention,[[0,'保留全部自动备份'],[10,'最近 10 份自动备份'],[30,'最近 30 份自动备份']])}</label>
-   <button class="line pref-row pref-about" data-act="about"><span class="pref-dot">${icon('info',17)}</span><span class="grow"><b>关于 Rime GUI</b><small>组件版本、项目链接与常用快捷键</small></span>${icon('right',15)}</button>
+   <button class="line pref-row pref-about" data-act="about"><span class="pref-dot">${icon('info',17)}</span><span class="grow"><b>关于松烟墨</b><small>组件版本、项目链接与常用快捷键</small></span>${icon('right',15)}</button>
   </div>`,btn('close','取消')+btn('save-prefs','保存设置','primary'));
 }
 function savePreferences(){
@@ -3577,7 +3601,7 @@ function componentGuide(){
  const vars=getComputedStyle(document.documentElement);
  const colors=['bg','surface','surface-alt','surface-rail','surface-raised','control-bg','text','muted','subtle','disabled-text','border','border-strong','hover','selected','accent','accent-hover','on-accent','accent-soft','danger','danger-soft','warning','warning-soft','success','success-soft','tree-line','focus'];
  return [
- ['布局与宿主','工作台从命令栏开始，到测试底栏结束。顶端的设计稿切换、外观对照和离线演示标记仅供评审。正式应用使用系统窗口装饰。',grid(['区域','逻辑尺寸','实现约束'],[
+ ['布局与宿主','工作台从命令栏开始，到测试底栏结束。顶端的设计稿切换、外观对照和离线演示标记仅供评审。正式应用合并窗口标题与命令栏；macOS 保留系统交通灯，Windows/Linux 在右侧呈现窗口控制，只有空白区域可以拖动。',grid(['区域','逻辑尺寸','实现约束'],[
  ['AppWindow','1280 × 820','最小桌面宽度 960；高度不足时列表独立滚动，命令栏和底栏保留。'],
  ['CommandBar','高 40','目标目录 / 已选方案、搜索、草稿过滤、自动部署状态、拆分按钮、检视栏开关。'],
  ['Rail / Category','58 + 188','上方五个业务入口，底部为历史、备份、设置。二级栏只放当前页分类。'],
@@ -3621,7 +3645,7 @@ function flowGuide(){
  ['历史','查看当前目标的全部任务和部署日志。失败后重试已保存修订，冲突时先重读对比。底栏状态聚焦当前部署。'],
  ['备份','立即备份、配置导入、配置导出、版本管理与回滚。与右侧版本回滚共用版本列表。'],
  ['设置','主题对整个应用生效。自动部署和备份策略按管理目标保存。关于集中展示版本与常用快捷键，查看时保留未保存的偏好。']])],
- ['关于与常用快捷键','从左下角设置进入“关于 Rime GUI”。组件版本来自当前管理目标，所有数值均为演示，离线打开时不访问网络。',grid(['入口','行为与边界'],[
+ ['关于与常用快捷键','从左下角设置进入“关于松烟墨”。组件版本来自当前管理目标，所有数值均为演示，离线打开时不访问网络。',grid(['入口','行为与边界'],[
  ['组件版本','前端与引擎、原生插件、配方工具、脚本与模型分开列出。无法确定版本时注明原因。点击项目链接后才打开外部浏览器。'],
  ['重新读取与复制','重新读取本轮示例，正式版只读探测本机。复制仅含组件名称和版本状态，排除路径、绑定内容和用户数据。'],
  ['常用快捷键','工具按键按平台显示，输入法绑定来自上次确认的部署快照。草稿和未部署的保存值不参加。目标状态无法确认时提供说明。'],
@@ -3936,6 +3960,19 @@ document.addEventListener('keydown',e=>{
  if(k==='Escape'&&el.matches('input[data-field]')){el.value=el.defaultValue;el.blur();schedule();renderStatus();return}
  if(el.matches('.branch')&&(k==='ArrowLeft'&&el.ariaExpanded==='true'||k==='ArrowRight'&&el.ariaExpanded==='false')){e.preventDefault();el.click()}
  if(k==='Escape'&&el.id!=='q'&&el.id!=='test'&&ui.open){if(Editors.active())$('[data-act="ed-cancel"]').click();else hidePanel()}
+});
+// 只有按下和释放均在弹窗外时才取消，拖出选区不会意外关闭。
+let modalBackdropPressed=false;
+function outsideModal(event){
+ const box=$('#modal').getBoundingClientRect();
+ return event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom;
+}
+$('#modal').addEventListener('pointerdown',e=>{modalBackdropPressed=e.target===$('#modal')&&outsideModal(e)});
+$('#modal').addEventListener('pointercancel',()=>{modalBackdropPressed=false});
+$('#modal').addEventListener('click',e=>{
+ const dismiss=modalBackdropPressed&&e.target===$('#modal')&&outsideModal(e);
+ modalBackdropPressed=false;
+ if(dismiss){e.stopPropagation();closeDialog()}
 });
 $('#modal').addEventListener('cancel',e=>{e.preventDefault();if(!composing)closeDialog()});
 window.addEventListener('resize',()=>{hideMenu();if(innerWidth<1120&&!Editors.active()&&ui.open)hidePanel();else $('#veil').hidden=!ui.open||innerWidth>=1120});

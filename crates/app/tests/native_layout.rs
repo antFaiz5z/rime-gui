@@ -1,0 +1,291 @@
+//! 显式启用后，在真实桌面后端运行布局和交互验证，并输出当前窗口的渲染结果。
+
+use std::{cell::RefCell, fs, io::Write, path::PathBuf, rc::Rc, time::Duration};
+
+use slint::{
+    ComponentHandle, LogicalPosition, Model,
+    platform::{Key, PointerEventButton, WindowEvent},
+};
+
+use rime_gui::{WorkbenchWindow, window_chrome, workbench};
+
+fn save_snapshot(window: &WorkbenchWindow, path: PathBuf) {
+    let pixels = window
+        .window()
+        .take_snapshot()
+        .expect("应能读取当前窗口渲染结果");
+    let mut file = fs::File::create(path).expect("应能创建布局截图");
+    write!(file, "P6\n{} {}\n255\n", pixels.width(), pixels.height()).unwrap();
+    let rgb: Vec<_> = pixels
+        .as_bytes()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|pixel| pixel[..3].iter().copied())
+        .collect();
+    file.write_all(&rgb).unwrap();
+}
+
+fn click(window: &WorkbenchWindow, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+fn key(window: &WorkbenchWindow, value: impl Into<slint::SharedString>) {
+    let text = value.into();
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn command_right_inset(window: &WorkbenchWindow) -> f32 {
+    if window.get_native_title_buttons() || window.get_window_manager_decoration() {
+        0.0
+    } else if window.get_host_style() == 1 {
+        138.0
+    } else {
+        90.0
+    }
+}
+
+fn check_keyboard_routing(window: &WorkbenchWindow) {
+    let physical = window.window().size();
+    let scale = window.window().scale_factor();
+    let width = physical.width as f32 / scale;
+    let height = physical.height as f32 / scale;
+    let status = window.get_task_status();
+    let draft_count = window.get_draft_count();
+    window.set_test_text("".into());
+    click(window, width - 120.0, height - 18.0);
+    key(window, "n");
+    key(window, Key::Return);
+    key(window, Key::Escape);
+    assert_eq!(window.get_test_text(), "n", "键盘输入应留在底栏试输入框");
+    assert_eq!(window.get_task_status(), status);
+    assert_eq!(window.get_draft_count(), draft_count);
+
+    click(window, 28.0, height - 62.0);
+    assert!(window.get_dialog_open(), "设置入口应打开弹窗");
+    click(window, width / 2.0 + 193.0, height / 2.0 + 104.0);
+    assert!(!window.get_dialog_open(), "设置保存应关闭弹窗");
+    key(window, Key::Return);
+    assert!(window.get_dialog_open(), "关闭设置后焦点应返回原入口");
+    click(window, width / 2.0 + 193.0, height / 2.0 + 104.0);
+    assert!(!window.get_dialog_open());
+    println!("Native synthetic keys reached the test field and returned focus to Settings");
+}
+
+fn check_workbench_controls(window: &WorkbenchWindow) {
+    let width = window.window().size().width as f32 / window.window().scale_factor();
+    let count = window.get_rows().row_count();
+    let status = window.get_task_status();
+    let draft_count = window.get_draft_count();
+
+    click(window, width / 2.0, 20.0);
+    key(window, "7");
+    assert_eq!(
+        window.get_rows().row_count(),
+        count,
+        "搜索输入保留现有的回车提交"
+    );
+    key(window, Key::Return);
+    assert!(window.get_rows().row_count() < count, "应过滤可见设置行");
+    key(window, Key::Backspace);
+    key(window, Key::Return);
+    assert_eq!(window.get_rows().row_count(), count, "清空查询后恢复设置行");
+
+    click(window, width - command_right_inset(window) - 56.0, 20.0);
+    key(window, Key::DownArrow);
+    key(window, Key::Return);
+    assert_eq!(
+        window.get_draft_count(),
+        draft_count,
+        "选择部署方式保留草稿"
+    );
+    assert_eq!(window.get_task_status(), status, "下拉选项只选择部署方式");
+
+    let step_right = width - 298.0 - 16.0;
+    click(window, step_right - 13.0, 137.0);
+    assert!(window.get_preview_text().contains("menu/page_size\": 8"));
+    click(window, step_right - 84.0, 137.0);
+    assert!(window.get_preview_text().contains("menu/page_size\": 7"));
+    println!("Search, deployment choice and numeric stepper kept their existing actions");
+}
+
+fn check_modal_dismissal(window: &WorkbenchWindow) {
+    let physical = window.window().size();
+    let scale = window.window().scale_factor();
+    let width = physical.width as f32 / scale;
+    let height = physical.height as f32 / scale;
+    let draft = window.get_preview_text();
+    let status = window.get_task_status();
+    let theme = window.get_theme_preference();
+
+    for bottom in [170.0, 116.0, 62.0] {
+        click(window, 28.0, height - bottom);
+        assert!(window.get_dialog_open(), "底部入口应打开对话框");
+        click(window, width / 2.0 - 243.0, height / 2.0);
+        assert!(window.get_dialog_open(), "对话框内的留白不应关闭对话框");
+        click(window, 28.0, 65.0);
+        assert!(!window.get_dialog_open(), "工作区遮罩应关闭对话框");
+        assert_eq!(window.get_selected_page(), 3, "关闭事件不应点到背景导航");
+        key(window, Key::Return);
+        assert!(window.get_dialog_open(), "焦点应返回原入口");
+        click(window, width - command_right_inset(window) - 100.0, 20.0);
+        assert!(!window.get_dialog_open());
+        assert_eq!(window.get_task_status(), status, "关闭事件不应触发背景部署");
+    }
+
+    let list_x = width - 298.0 - 82.0;
+    click(window, list_x, 434.0);
+    assert!(window.get_dialog_open(), "规则列表应打开编辑对话框");
+    let initial_rules = window.get_list_value();
+    key(window, "x");
+    assert_ne!(window.get_list_value(), initial_rules, "列表应能暂存编辑");
+    click(window, width - 120.0, height - 18.0);
+    assert!(!window.get_dialog_open(), "底栏遮罩应关闭对话框");
+    assert_eq!(window.get_test_text(), "n", "关闭时不应更改试输入");
+    click(window, list_x, 434.0);
+    assert_eq!(
+        window.get_list_value(),
+        initial_rules,
+        "重新打开应还原未保存的编辑"
+    );
+    click(window, 28.0, 65.0);
+    assert_eq!(
+        window.get_preview_text(),
+        draft,
+        "关闭弹窗应保留已有配置草稿"
+    );
+    assert_eq!(window.get_theme_preference(), theme, "关闭弹窗不应保存偏好");
+    println!("Click-away canceled all four dialogs without activating background controls");
+}
+
+fn main() {
+    let Some(directory) = std::env::var_os("M2_LAYOUT_EVIDENCE") else {
+        println!("Native layout checks require M2_LAYOUT_EVIDENCE and an active desktop session");
+        return;
+    };
+    let directory = PathBuf::from(directory);
+    fs::create_dir_all(&directory).unwrap();
+    window_chrome::backend_selector()
+        .select()
+        .expect("需要可用的真实桌面后端");
+    let window = WorkbenchWindow::new().unwrap();
+    let state = Rc::new(RefCell::new(workbench::Workbench::new(None, true).unwrap()));
+    workbench::bind(&window, state.clone());
+    window.set_inspector_open(true);
+    // 此处只验证状态保持与中文字形。系统 IME 需要另行实机按键验收。
+    window.set_test_text("中文输入 · 字体回退测试".into());
+    window.invoke_change_number("menu/page_size".into(), 7);
+    let initial_preview = window.get_preview_text();
+    let initial_target = window.get_target_title();
+    for page in [0, 1, 2, 4, 3] {
+        window.invoke_navigate(page);
+        assert_eq!(window.get_preview_text(), initial_preview);
+        assert_eq!(window.get_target_title(), initial_target);
+        assert_eq!(window.get_test_text(), "中文输入 · 字体回退测试");
+    }
+    // 拉长只读样本的标题和路径，检查两栏和三栏模式下的换行与控件定位。
+    let mut layout_rows: Vec<_> = window.get_rows().iter().collect();
+    let resource = layout_rows
+        .iter_mut()
+        .find(|row| row.id == "grammar/language")
+        .unwrap();
+    resource.title = "用于候选排序、上下文识别与词组匹配的语言模型资源".into();
+    resource.path =
+        "grammar/candidate_ranking/contextual_language_model/optional_resource_identifier".into();
+    window.set_rows(Rc::new(slint::VecModel::from(layout_rows)).into());
+    let scenarios: Vec<(u32, i32)> = [960, 1080, 1120, 1280, 1440]
+        .into_iter()
+        .flat_map(|width| [(width, 1), (width, 2)])
+        .collect();
+    let has_deployer = std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_some()
+        && std::env::var_os("RIME_GUI_TEST_ENGINE_VERSION").is_some();
+    let step = Rc::new(RefCell::new((0usize, false)));
+    let timer = slint::Timer::default();
+    let weak = window.as_weak();
+    let timer_state = step.clone();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(220), move || {
+        let window = weak.upgrade().unwrap();
+        let mut cursor = timer_state.borrow_mut();
+        if cursor.0 == scenarios.len() {
+            if !cursor.1 {
+                check_keyboard_routing(&window);
+                check_modal_dismissal(&window);
+                check_workbench_controls(&window);
+                window.invoke_deploy(0);
+                assert!(!window.get_deploy_enabled());
+                assert!(window.get_task_status().contains("正在校验"));
+                window.invoke_navigate(0);
+                assert_eq!(window.get_selected_page(), 0);
+                cursor.1 = true;
+                return;
+            }
+            if !window.get_deploy_enabled() {
+                return;
+            }
+            if has_deployer {
+                assert!(window.get_task_status().contains("生效待确认"));
+                assert_eq!(window.get_draft_count(), 0);
+            } else {
+                assert!(window.get_task_status().contains("配置"));
+                assert_eq!(window.get_draft_count(), 1);
+            }
+            println!("isolated deployment outcome: {}", window.get_task_status());
+            slint::quit_event_loop().unwrap();
+            return;
+        }
+        let (width, theme) = scenarios[cursor.0];
+        if !cursor.1 {
+            window.set_theme_preference(theme);
+            window.window().set_size(slint::LogicalSize::new(width as f32, 820.0));
+            cursor.1 = true;
+            return;
+        }
+        let scale = window.window().scale_factor();
+        let physical = window.window().size();
+        let logical_width = physical.width as f32 / scale;
+        assert!((logical_width - width as f32).abs() < 3.0, "窗口宽度不符合预期");
+        assert_eq!(window.get_is_compact(), width < 1120);
+        assert!(window.get_inspector_open());
+        assert_eq!(window.get_inspector_panel_visible(), width >= 1120);
+        assert_eq!(window.get_test_text(), "中文输入 · 字体回退测试");
+        let name = format!("layout-{width}-theme-{theme}");
+        save_snapshot(&window, directory.join(format!("{name}.ppm")));
+        if width < 1120 {
+            assert!(!window.get_inspector_drawer_visible());
+            window.set_drawer_requested(true);
+            assert!(window.get_inspector_drawer_visible());
+            save_snapshot(&window, directory.join(format!("{name}-drawer.ppm")));
+            click(&window, logical_width - 10.0, 240.0);
+            assert!(window.get_inspector_drawer_visible(), "抽屉内留白保持抽屉打开");
+            click(&window, 28.0, 65.0);
+            assert!(!window.get_inspector_drawer_visible());
+            assert_eq!(window.get_selected_page(), 3, "关闭抽屉不应切页");
+            window.set_inspector_open(true);
+        }
+        fs::write(directory.join(format!("{name}.txt")), format!(
+            "logical_width={logical_width}\nphysical_width={}\nphysical_height={}\nscale={scale}\ncompact={}\n",
+            physical.width, physical.height, window.get_is_compact()
+        )).unwrap();
+        cursor.0 += 1;
+        cursor.1 = false;
+    });
+    window.run().unwrap();
+    assert_eq!(step.borrow().0, 10, "布局验证提前结束");
+    assert!(state.borrow().sample_mode());
+    println!("10 native layout scenarios completed");
+}

@@ -1,0 +1,779 @@
+import { Button, Palette, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Glyph, WorkbenchButton } from "visual-controls.slint";
+import { SettingRowData, SettingsTree, InspectorContent, ListEditor, VisualChoice } from "config-components.slint";
+
+export { SettingRowData }
+
+component NavEntry inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> active: true;
+    in property <bool> compact;
+    in property <bool> utility;
+    callback clicked();
+    private property <color> ink: selected || pointer.has-hover ? Theme.text : Theme.muted;
+    width: 47px;
+    height: compact ? 43px : 50px;
+    border-radius: Theme.radius;
+    background: selected ? (Theme.host-mac ? Theme.control-bg : Theme.selected) :
+        pointer.has-hover ? Theme.hover : transparent;
+    border-width: focus.has-focus ? 2px : 0;
+    border-color: Theme.focus;
+    drop-shadow-blur: selected && Theme.host-mac ? 3px : 0px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: selected && Theme.host-mac ? #00000022 : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: active;
+    accessible-checked: selected;
+    accessible-action-default => { if (root.active) { root.clicked(); } }
+    forward-focus: focus;
+
+    focus := FocusScope {
+        enabled: root.active;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    VerticalLayout {
+        spacing: root.compact ? 1px : 4px;
+        alignment: center;
+        Rectangle {
+            height: root.utility ? 18px : 19px;
+            Glyph { width: parent.width; glyph: root.icon; tint: root.ink; size: parent.height; }
+        }
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-size: 11px;
+            font-weight: root.selected ? 600 : 400;
+            horizontal-alignment: center;
+        }
+    }
+    pointer := TouchArea {
+        enabled: root.active;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+
+component WorkbenchInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <string> label;
+    in property <bool> active: true;
+    in property <bool> test;
+    callback accepted();
+    forward-focus: input;
+    height: test ? 25px : 27px;
+    background: Theme.control-bg;
+    border-radius: Theme.radius;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.focus : Theme.strong-border;
+    HorizontalLayout {
+        padding-left: root.test ? 8px : 7px;
+        padding-right: 7px;
+        spacing: 6px;
+        Glyph {
+            glyph: root.test ? @image-url("icons/keyboard.svg") : @image-url("icons/search.svg");
+            size: root.test ? 16px : 15px;
+        }
+        if root.test : Text {
+            text: "试输入";
+            color: Theme.muted; font-size: 11.5px; vertical-alignment: center;
+        }
+        if root.test : Rectangle {
+            width: 1px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 1px; height: 15px; background: Theme.border;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                width: parent.width;
+                // 中文预编辑尚未写入 text，聚焦时不要让占位文字叠在组合文本上。
+                visible: root.text == "" && !input.has-focus;
+                text: root.hint; color: Theme.subtle; font-size: 12px;
+                vertical-alignment: center; overflow: elide;
+            }
+            input := TextInput {
+                width: parent.width;
+                single-line: true;
+                enabled: root.active;
+                accessible-label: root.label;
+                color: Theme.text; font-size: 12px; vertical-alignment: center;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.on-accent;
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+    if Theme.host-win : Rectangle {
+        x: Theme.radius; y: parent.height - self.height;
+        height: input.has-focus ? 2px : 1px;
+        width: parent.width - 2 * Theme.radius;
+        background: input.has-focus ? Theme.focus : Theme.muted;
+    }
+}
+
+export component WorkbenchWindow inherits Window {
+    title: "松烟墨（rime-gui）";
+    default-font-size: 13px;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 960px;
+    min-height: 560px;
+    no-frame: !root.native-title-buttons;
+    resize-border-width: root.has-custom-title-buttons && !root.maximized ? 5px : 0px;
+    background: Theme.surface;
+
+    in-out property <int> host-style <=> Theme.host-style;
+    in property <bool> native-title-buttons: Theme.host-mac;
+    in property <bool> window-manager-decoration;
+    private property <bool> has-custom-title-buttons: !root.native-title-buttons &&
+        !root.window-manager-decoration && !root.full-screen;
+    private property <length> title-button-width: Theme.host-win ? 46px : 30px;
+    in property <int> selected-page: 3;
+    in property <int> active-section;
+    in property <string> target-title;
+    in property <string> target-description;
+    in property <bool> has-selection;
+    in property <bool> can-retry;
+    in property <bool> sample-mode;
+    in property <int> draft-count;
+    in property <[SettingRowData]> rows;
+    in property <string> preview-text;
+    in property <string> inspector-title;
+    in property <string> inspector-description;
+    in-out property <bool> inspector-open: true;
+    in property <string> task-status;
+    in property <bool> deploy-enabled;
+    in property <string> history-text;
+    in-out property <int> theme-preference;
+    in-out property <string> list-value;
+    in property <string> list-title;
+    out property <bool> is-compact: root.width < 1120px;
+    out property <bool> inspector-drawer-visible: root.is-compact && root.inspector-open && drawer-requested;
+    out property <bool> inspector-panel-visible: !root.is-compact && root.inspector-open;
+    in-out property <string> test-text;
+    out property <bool> dialog-open: root.modal-kind != 0;
+
+    callback navigate(int);
+    callback section(int);
+    callback search(string);
+    callback retry();
+    callback clear-selection();
+    callback deploy(int);
+    callback toggle-group(string);
+    callback change-number(string, int);
+    callback change-bool(string, bool);
+    callback select-option(string, int);
+    callback edit-text(string, string);
+    callback open-list(string);
+    callback save-list(string);
+    callback inspect-field(string);
+
+    in-out property <bool> drawer-requested: false;
+    property <int> modal-kind;
+    property <int> theme-draft;
+    property <int> deployment-action;
+    property <int> highlighted-action;
+    property <bool> test-expanded: true;
+    property <bool> short-rail: root.height <= 610px;
+    property <string> search-text;
+    property <[string]> names: ["输入方案", "词典与词库", "插件与扩展", "常用配置", "全部配置"];
+    property <[string]> sections: root.selected-page == 0 ? ["已启用", "已安装", "配方目录"]
+        : root.selected-page == 1 ? ["方案词典", "自定义短语", "个人学习词库"]
+        : root.selected-page == 2 ? ["原生模块", "脚本与资源"]
+        : root.selected-page == 3 ? ["常用设置", "候选菜单", "中西文与按键", "外观"]
+        : ["全部分类", "候选菜单", "中西文与按键", "外观", "组件与规则"];
+    property <string> page-title: root.names[root.selected-page];
+
+    function section-icon(index: int) -> image {
+        if (root.selected-page == 0) {
+            return [@image-url("icons/check.svg"), @image-url("icons/layers.svg"), @image-url("icons/book.svg")][index];
+        }
+        if (root.selected-page == 1) {
+            return [@image-url("icons/book.svg"), @image-url("icons/list.svg"), @image-url("icons/database.svg")][index];
+        }
+        if (root.selected-page == 2) {
+            return [@image-url("icons/puzzle.svg"), @image-url("icons/code.svg")][index];
+        }
+        return [@image-url("icons/grid.svg"), @image-url("icons/list.svg"), @image-url("icons/keyboard.svg"),
+            @image-url("icons/monitor.svg"), @image-url("icons/tree.svg")][index];
+    }
+
+    function activate-page(index: int) {
+        root.navigate(index);
+    }
+
+    function close-inspector-drawer() {
+        root.inspector-open = false;
+        root.drawer-requested = false;
+        inspector-toggle.focus();
+    }
+
+    function close-modal() {
+        let closed = root.modal-kind;
+        root.modal-kind = 0;
+        if (closed == 1) { history-entry.focus(); }
+        if (closed == 2) { backup-entry.focus(); }
+        if (closed == 3) { settings-entry.focus(); }
+        if (closed == 4) { field-search.focus(); }
+    }
+
+    changed theme-preference => {
+        Palette.color-scheme = root.theme-preference == 1 ? ColorScheme.light :
+            root.theme-preference == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    full := VerticalLayout {
+        x: 0; y: 0; width: root.width; height: root.height;
+        spacing: 0;
+
+        Rectangle {
+            height: 40px;
+            background: Theme.surface-alt;
+            Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: root.native-title-buttons && !root.full-screen ? (root.is-compact ? 88px : 94px) : 10px;
+                padding-right: root.has-custom-title-buttons ? 3 * root.title-button-width + 10px : 10px;
+                padding-top: 6px; padding-bottom: 7px;
+                spacing: root.is-compact ? 8px : 14px;
+                Rectangle {
+                    width: root.is-compact ? 160px : 205px;
+                    height: 27px;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.strong-border;
+                    background: Theme.control-bg;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        padding-left: 9px; padding-right: 9px;
+                        Glyph { glyph: @image-url("icons/folder.svg"); tint: Theme.text; }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.target-title;
+                            color: Theme.text; font-weight: 600; font-size: 12px;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                    }
+                }
+                WindowMoveArea {
+                    horizontal-stretch: 1;
+                    min-width: 26px;
+                    enabled: !root.full-screen && root.modal-kind == 0;
+                    if !root.native-title-buttons && !root.window-manager-decoration : TouchArea {
+                        enabled: parent.enabled;
+                        double-clicked => { root.maximized = !root.maximized; }
+                    }
+                }
+                field-search := WorkbenchInput {
+                    horizontal-stretch: 2;
+                    max-width: 415px; min-width: 126px;
+                    active: root.modal-kind == 0;
+                    text <=> root.search-text;
+                    hint: "搜索设置或路径…";
+                    label: "搜索设置或路径";
+                    accepted => { root.search(self.text); }
+                }
+                WindowMoveArea {
+                    horizontal-stretch: 1;
+                    min-width: 26px;
+                    enabled: !root.full-screen && root.modal-kind == 0;
+                    if !root.native-title-buttons && !root.window-manager-decoration : TouchArea {
+                        enabled: parent.enabled;
+                        double-clicked => { root.maximized = !root.maximized; }
+                    }
+                }
+                if root.draft-count > 0 : HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.draft-count + " 项草稿";
+                        color: Theme.muted; vertical-alignment: center;
+                        font-size: 12px;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    split-deploy := Rectangle {
+                        width: root.deployment-action == 1 ? 125px : root.deployment-action == 0 && root.draft-count > 0 ? 142px : 113px;
+                        height: 27px;
+                        border-radius: Theme.radius;
+                        clip: true;
+                        property <string> action-label: root.deployment-action == 1 ? "仅应用更改" :
+                            root.deployment-action == 2 ? "重新部署" :
+                            root.draft-count > 0 ? "应用并部署 (" + root.draft-count + ")" : "重新部署";
+                        HorizontalLayout {
+                            deploy-primary := WorkbenchButton {
+                                label: split-deploy.action-label;
+                                icon: @image-url("icons/refresh.svg");
+                                show-icon: true; icon-size: 14px;
+                                emphasized: true; split: true;
+                                active: root.deploy-enabled && root.modal-kind == 0;
+                                opacity: root.deploy-enabled ? 1 : 0.48;
+                                clicked => { root.deploy(root.draft-count == 0 && root.deployment-action == 0 ? 2 : root.deployment-action); }
+                            }
+                            deploy-choices := WorkbenchButton {
+                                width: 24px;
+                                label: "部署选项";
+                                icon: @image-url("icons/down.svg");
+                                show-icon: true; icon-only: true; icon-size: 13px;
+                                emphasized: true; split: true;
+                                active: root.modal-kind == 0;
+                                clicked => {
+                                    root.highlighted-action = root.deployment-action;
+                                    deployment-menu.show();
+                                }
+                                Rectangle { x: 0; width: 1px; height: parent.height; background: Theme.on-accent.with-alpha(0.25); }
+                                deployment-menu := PopupWindow {
+                                    forward-focus: deployment-focus;
+                                    x: parent.width - self.width;
+                                    y: parent.height + 4px;
+                                    width: 190px;
+                                    close-policy: close-on-click-outside;
+                                    Rectangle {
+                                        background: Theme.surface-raised;
+                                        border-width: 1px; border-color: Theme.strong-border; border-radius: 10px;
+                                        deployment-focus := FocusScope {
+                                            key-pressed(event) => {
+                                                if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                                                    root.highlighted-action = clamp(root.highlighted-action + (event.text == Key.DownArrow ? 1 : -1), 0, 2);
+                                                    return accept;
+                                                }
+                                                if event.text == Key.Return || event.text == " " {
+                                                    root.deployment-action = root.highlighted-action;
+                                                    deployment-menu.close(); deploy-choices.focus();
+                                                    return accept;
+                                                }
+                                                if event.text == Key.Escape {
+                                                    deployment-menu.close(); deploy-choices.focus();
+                                                    return accept;
+                                                }
+                                                reject
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            padding: 5px;
+                                            for label[idx] in ["应用并部署", "仅应用更改", "仅部署已保存配置"] : WorkbenchButton {
+                                                label: label;
+                                                flat: true; leading: true;
+                                                selected: root.highlighted-action == idx;
+                                                clicked => {
+                                                    root.deployment-action = idx;
+                                                    deployment-menu.close();
+                                                    deploy-choices.focus();
+                                                }
+                                                cancelled => { deployment-menu.close(); deploy-choices.focus(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    inspector-toggle := WorkbenchButton {
+                        label: "切换检视栏";
+                        icon: @image-url("icons/panel.svg"); show-icon: true; icon-only: true;
+                        width: 26px; height: 26px; flat: true;
+                        active: root.modal-kind == 0;
+                        selected: root.inspector-drawer-visible || root.inspector-panel-visible;
+                        clicked => {
+                            if (root.is-compact) {
+                                root.drawer-requested = !root.inspector-drawer-visible;
+                                root.inspector-open = root.drawer-requested;
+                            } else {
+                                root.inspector-open = !root.inspector-open;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.has-custom-title-buttons : HorizontalLayout {
+                x: parent.width - self.width; y: 0;
+                width: 3 * root.title-button-width; height: 39px;
+                WorkbenchButton {
+                    width: root.title-button-width;
+                    label: "最小化窗口";
+                    icon: @image-url("icons/window-minimize.svg");
+                    show-icon: true; icon-only: true; icon-size: 12px;
+                    flat: true; caption-control: true;
+                    active: root.modal-kind == 0;
+                    clicked => { root.minimized = true; }
+                }
+                WorkbenchButton {
+                    width: root.title-button-width;
+                    label: root.maximized ? "还原窗口" : "最大化窗口";
+                    icon: root.maximized ? @image-url("icons/window-restore.svg") : @image-url("icons/window-maximize.svg");
+                    show-icon: true; icon-only: true; icon-size: 12px;
+                    flat: true; caption-control: true;
+                    active: root.modal-kind == 0;
+                    clicked => { root.maximized = !root.maximized; }
+                }
+                WorkbenchButton {
+                    width: root.title-button-width;
+                    label: "关闭窗口";
+                    icon: @image-url("icons/window-close.svg");
+                    show-icon: true; icon-only: true; icon-size: 12px;
+                    flat: true; caption-control: true; close-control: true;
+                    active: root.modal-kind == 0;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: 58px;
+                background: Theme.surface-rail;
+                Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.border; }
+                VerticalLayout {
+                    padding-left: 5px; padding-right: 6px;
+                    padding-top: root.short-rail ? 5px : 8px;
+                    padding-bottom: root.short-rail ? 5px : 8px;
+                    spacing: root.short-rail ? 2px : 4px;
+                    for name[idx] in ["方案", "词库", "插件"]: NavEntry {
+                        label: name;
+                        active: root.modal-kind == 0; compact: root.short-rail;
+                        icon: [@image-url("icons/layers.svg"), @image-url("icons/book.svg"), @image-url("icons/puzzle.svg")][idx];
+                        selected: root.selected-page == idx;
+                        clicked => { root.activate-page(idx); }
+                    }
+                    Rectangle {
+                        height: root.short-rail ? 7px : 11px;
+                        Rectangle { width: 28px; height: 1px; background: Theme.border; }
+                    }
+                    for name[idx] in ["常用", "全部"]: NavEntry {
+                        label: name;
+                        active: root.modal-kind == 0; compact: root.short-rail;
+                        icon: idx == 0 ? @image-url("icons/sliders.svg") : @image-url("icons/tree.svg");
+                        selected: root.selected-page == idx + 3;
+                        clicked => { root.activate-page(idx + 3); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    Rectangle {
+                        height: root.short-rail ? 7px : 11px;
+                        Rectangle { width: 28px; height: 1px; background: Theme.border; }
+                    }
+                    history-entry := NavEntry {
+                        label: "历史"; icon: @image-url("icons/history.svg");
+                        active: root.modal-kind == 0; compact: root.short-rail; utility: true;
+                        clicked => { root.modal-kind = 1; history-close.focus(); }
+                    }
+                    backup-entry := NavEntry {
+                        label: "备份"; icon: @image-url("icons/archive.svg");
+                        active: root.modal-kind == 0; compact: root.short-rail; utility: true;
+                        clicked => { root.modal-kind = 2; backup-close.focus(); }
+                    }
+                    settings-entry := NavEntry {
+                        label: "设置"; icon: @image-url("icons/gear.svg");
+                        active: root.modal-kind == 0; compact: root.short-rail; utility: true;
+                        clicked => {
+                            root.theme-draft = root.theme-preference;
+                            root.modal-kind = 3;
+                            theme-select.focus();
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: 188px;
+                background: Theme.surface-alt;
+                Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.border; }
+                VerticalLayout {
+                    padding-right: 1px;
+                    Rectangle {
+                        height: 37px;
+                        Text {
+                            x: 15px; width: parent.width - 30px;
+                            text: root.page-title;
+                            font-size: 12px; font-weight: 600; color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                    }
+                    VerticalLayout {
+                        padding: 8px; spacing: 2px;
+                        for name[idx] in root.sections: WorkbenchButton {
+                            label: name;
+                            icon: root.section-icon(idx);
+                            show-icon: true;
+                            active: root.modal-kind == 0;
+                            leading: true;
+                            selected: root.active-section == idx;
+                            clicked => { root.section(idx); }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Rectangle {
+                    background: Theme.surface;
+                    height: 37px;
+                    HorizontalLayout {
+                        padding-left: root.width <= 1210px ? 10px : 16px;
+                        padding-right: 13px;
+                        spacing: root.width <= 1210px ? 2px : 5px;
+                        if root.width > 1210px : Text {
+                            text: root.page-title;
+                            color: Theme.muted; font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        if root.width > 1210px : Glyph {
+                            glyph: @image-url("icons/right.svg"); size: 12px;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.sections[root.active-section];
+                            color: Theme.text; font-size: 12px; font-weight: 600;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                        if root.sample-mode && root.selected-page >= 3 : Text {
+                            text: "当前方案";
+                            color: Theme.muted; font-size: 12px; vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                }
+                if root.sample-mode && root.selected-page >= 3 && root.rows.length > 0 : SettingsTree {
+                    vertical-stretch: 1;
+                    rows: root.rows;
+                    interactive: root.modal-kind == 0;
+                    toggle(id) => { root.toggle-group(id); }
+                    change-number(id, value) => { root.change-number(id, value); }
+                    change-bool(id, value) => { root.change-bool(id, value); }
+                    select-option(id, index) => { root.select-option(id, index); }
+                    edit-text(id, value) => { root.edit-text(id, value); }
+                    open-list(id) => { root.open-list(id); root.modal-kind = 4; list-dialog.focus-input(); }
+                    inspect(id) => {
+                        root.inspect-field(id);
+                        root.inspector-open = true;
+                        root.drawer-requested = true;
+                    }
+                }
+                if !root.sample-mode || root.selected-page < 3 || root.rows.length == 0 : Rectangle {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 27px;
+                        spacing: 11px;
+                        alignment: start;
+                        Text {
+                            text: !root.sample-mode ? root.target-title :
+                                root.selected-page == 0 ? "输入方案" :
+                                root.selected-page == 1 ? "词典与词库" :
+                                root.selected-page == 2 ? "插件与扩展" : "没有匹配的配置项";
+                            color: Theme.text; font-size: 22px; font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: !root.sample-mode ? root.target-description :
+                                root.selected-page < 3 ? "隔离样本的设置草稿会保留。资源管理将在 M4 接入。" :
+                                "调整检索词或切换分类后重试。";
+                            color: Theme.muted; font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; alignment: start;
+                            if root.can-retry : Button { text: "重试"; enabled: root.modal-kind == 0; clicked => { root.retry(); } }
+                            if root.has-selection && !root.sample-mode : Button {
+                                text: "取消选择";
+                                enabled: root.modal-kind == 0;
+                                clicked => { root.clear-selection(); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.inspector-panel-visible : Rectangle {
+                width: 298px;
+                background: Theme.surface-alt;
+                HorizontalLayout {
+                    Rectangle { width: 1px; background: Theme.border; }
+                    InspectorContent {
+                        interactive: root.modal-kind == 0;
+                        heading: root.inspector-title != "" ? root.inspector-title : "补丁预览";
+                        description: root.inspector-description != "" ? root.inspector-description :
+                            "应用前预览配置文件中的改动。";
+                        body: root.preview-text;
+                        close => { root.inspector-open = false; }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 34px;
+            background: Theme.surface-alt;
+            Rectangle { y: 0; width: parent.width; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 9px; padding-top: 1px;
+                spacing: 6px;
+                Rectangle {
+                    width: 7px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 7px; height: 7px; border-radius: 4px;
+                        background: root.draft-count > 0 ? Theme.warning : Theme.accent;
+                    }
+                }
+                Text {
+                    text: root.task-status;
+                    color: Theme.text; font-size: 11.5px; vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.draft-count > 0 && root.task-status != "草稿未生效" : HorizontalLayout {
+                    spacing: 7px;
+                    Rectangle { width: 1px; height: 15px; background: Theme.strong-border; }
+                    Text { text: "草稿未生效"; color: Theme.muted; font-size: 11.5px; vertical-alignment: center; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: root.test-expanded ? min(root.width * 0.37, 470px) : 0px;
+                    test-input := WorkbenchInput {
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
+                        visible: root.test-expanded;
+                        active: root.test-expanded && root.modal-kind == 0;
+                        test: true;
+                        hint: "系统当前输入法…";
+                        label: "用系统当前输入法试输入";
+                        text <=> root.test-text;
+                    }
+                }
+                Rectangle {
+                    width: 26px;
+                    WorkbenchButton {
+                        y: (parent.height - self.height) / 2;
+                        width: 26px; height: 26px; flat: true;
+                        label: root.test-expanded ? "收起试输入" : "展开试输入";
+                        icon: root.test-expanded ? @image-url("icons/right.svg") : @image-url("icons/keyboard.svg");
+                        show-icon: true; icon-only: true;
+                        active: root.modal-kind == 0;
+                        clicked => {
+                            root.test-expanded = !root.test-expanded;
+                            if (root.test-expanded) { test-input.focus(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.inspector-drawer-visible && root.modal-kind == 0 : Rectangle {
+        y: 40px;
+        width: root.width; height: root.height - 74px;
+        background: #12141a22;
+        TouchArea { clicked => { root.close-inspector-drawer(); } }
+    }
+    if root.inspector-drawer-visible && root.modal-kind == 0 : Rectangle {
+        x: root.width - self.width;
+        y: 40px;
+        width: 298px;
+        height: root.height - 74px;
+        background: Theme.surface-alt;
+        border-color: Theme.strong-border; border-width: 1px;
+        TouchArea {}
+        InspectorContent {
+            interactive: root.modal-kind == 0;
+            heading: root.inspector-title != "" ? root.inspector-title : "补丁预览";
+            description: root.inspector-description;
+            body: root.preview-text;
+            close => { root.close-inspector-drawer(); }
+        }
+    }
+
+    modal := Rectangle {
+        visible: root.modal-kind > 0;
+        background: #12151d55;
+        width: root.width;
+        height: root.height;
+        TouchArea {
+            enabled: root.modal-kind > 0;
+            clicked => { root.close-modal(); }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(500px, root.width * 0.9);
+            height: root.modal-kind == 4 ? 328px : root.modal-kind == 1 ? 310px : 274px;
+            border-radius: 10px;
+            background: Theme.surface-raised;
+            border-width: 1px; border-color: Theme.strong-border;
+            drop-shadow-blur: 19px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000036;
+            accessible-role: groupbox;
+
+            // 对话框内的留白应拦截指针，避免事件落到后方遮罩。
+            TouchArea { enabled: root.modal-kind > 0; }
+            history-pane := VerticalLayout {
+                visible: root.modal-kind == 1;
+                padding: 20px;
+                spacing: 10px;
+                Text { text: "任务历史"; color: Theme.text; font-size: 18px; font-weight: 600; }
+                TextEdit {
+                    vertical-stretch: 1;
+                    read-only: true;
+                    text: root.history-text != "" ? root.history-text : "暂无任务";
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    history-close := WorkbenchButton { label: "关闭"; clicked => { root.close-modal(); } }
+                }
+            }
+            backup-pane := VerticalLayout {
+                visible: root.modal-kind == 2;
+                padding: 20px;
+                spacing: 10px;
+                Text { text: "配置备份"; color: Theme.text; font-size: 18px; font-weight: 600; }
+                Text {
+                    text: "首次应用前会保留初始版本。导入、导出和版本回滚入口将在 M3 接入。";
+                    color: Theme.muted; font-size: 13px; wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    backup-close := WorkbenchButton { label: "关闭"; clicked => { root.close-modal(); } }
+                }
+            }
+            settings-pane := VerticalLayout {
+                visible: root.modal-kind == 3;
+                padding: 20px;
+                spacing: 10px;
+                Text { text: "设置"; color: Theme.text; font-size: 18px; font-weight: 600; }
+                Text { text: "外观"; color: Theme.text; font-size: 13px; }
+                theme-select := VisualChoice {
+                    model: ["跟随系统", "日间", "夜间"];
+                    current-index: root.theme-draft;
+                    accessible-label: "外观";
+                    selected(index) => { root.theme-draft = index; }
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    WorkbenchButton { label: "取消"; clicked => { root.close-modal(); } }
+                    WorkbenchButton {
+                        emphasized: true;
+                        label: "保存";
+                        clicked => {
+                            root.theme-preference = root.theme-draft;
+                            root.close-modal();
+                        }
+                    }
+                }
+            }
+            list-dialog := ListEditor {
+                visible: root.modal-kind == 4;
+                title-text: root.list-title != "" ? root.list-title : "编辑列表";
+                value <=> root.list-value;
+                accepted(value) => { root.save-list(value); root.close-modal(); }
+                cancelled => { root.close-modal(); }
+            }
+        }
+    }
+}
