@@ -1,0 +1,1275 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light" data-host="cupertino">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rime GUI · 宿主贴合三栏工作台草图 (Cupertino / Fluent / Cosmic)</title>
+<style>
+/* ==========================================================================
+   Rime GUI · 宿主贴合 (Host-Adaptive) + 方案二极简三栏骨架
+   颜色与控件几何严格对齐 Slint 1.19.1 内置 std-widgets 源码：
+   - widgets/cupertino/styling.slint
+   - widgets/fluent/styling.slint
+   - widgets/cosmic/styling.slint
+   ========================================================================== */
+:root {
+  --mono: "SFMono-Regular", "Cascadia Mono", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+  --board: #ECEEEF;
+  --board-card: #FFFFFF;
+  --board-ink: #18191B;
+  --board-sub: #62666D;
+  --board-line: #D8DCE0;
+}
+html[data-mode="dark"] {
+  color-scheme: dark;
+  --board: #0B0C0E;
+  --board-card: #15171A;
+  --board-ink: #EAECEF;
+  --board-sub: #9499A1;
+  --board-line: #2A2E35;
+}
+
+/* ---------------- 1. macOS · Cupertino (Slint CupertinoPalette) ---------------- */
+.host-cupertino[data-scheme="light"] {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  --p-bg: #FFFFFF;                 /* 主列表画布 */
+  --p-alt-bg: #EFEFF2;             /* Cupertino systemGray55/5 侧栏基底 */
+  --p-rail-bg: #E7E7EB;
+  --p-fg: #1C1C1E;
+  --p-fg-muted: rgba(28, 28, 30, 0.58);
+  --p-fg-subtle: rgba(28, 28, 30, 0.40);
+  --p-ctrl-bg: #FFFFFF;
+  --p-ctrl-alt: #E5E5EA;
+  --p-ctrl-border: rgba(28, 28, 30, 0.18);
+  --p-border: rgba(28, 28, 30, 0.10);
+  --p-hover: rgba(28, 28, 30, 0.045);
+  --p-selected: rgba(72, 72, 78, 0.12);
+  --p-accent: var(--os-accent, #48484E);
+  --p-accent-fg: #FFFFFF;
+  --p-titlebar: linear-gradient(180deg, #F6F6F8 0%, #EAEAEF 100%);
+  --r-win: 10px;
+  --r-ctrl: 6px;
+  --r-nav: 6px;
+  --ctrl-shadow: 0 0.5px 1.5px rgba(0,0,0,0.10);
+  --ok: #1E8E3E; --warn: #B25E00; --diff-add: #EAF8EE; --diff-add-fg: #166534; --diff-del: #FEECEB; --diff-del-fg: #B91C1C;
+}
+.host-cupertino[data-scheme="dark"] {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  --p-bg: #1E1E20;
+  --p-alt-bg: #262629;
+  --p-rail-bg: #2C2C2E;
+  --p-fg: #F2F2F7;
+  --p-fg-muted: rgba(242, 242, 247, 0.60);
+  --p-fg-subtle: rgba(242, 242, 247, 0.38);
+  --p-ctrl-bg: #3A3A3C;
+  --p-ctrl-alt: #2C2C2E;
+  --p-ctrl-border: rgba(255, 255, 255, 0.16);
+  --p-border: rgba(242, 242, 247, 0.10);
+  --p-hover: rgba(255, 255, 255, 0.05);
+  --p-selected: rgba(184, 184, 194, 0.18);
+  --p-accent: var(--os-accent-dark, #B8B8C2);
+  --p-accent-fg: #18191B;
+  --p-titlebar: linear-gradient(180deg, #323236 0%, #28282B 100%);
+  --r-win: 10px;
+  --r-ctrl: 6px;
+  --r-nav: 6px;
+  --ctrl-shadow: inset 0 0.5px 0 rgba(255,255,255,0.12);
+  --ok: #32D74B; --warn: #FF9F0A; --diff-add: #132A1C; --diff-add-fg: #6EE7B7; --diff-del: #2E1717; --diff-del-fg: #FCA5A5;
+}
+
+/* ---------------- 2. Windows 11 · Fluent (Slint FluentPalette) ---------------- */
+.host-fluent[data-scheme="light"] {
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --p-bg: #FFFFFF;
+  --p-alt-bg: #F3F3F3;             /* Win11 Mica / Fluent alternate */
+  --p-rail-bg: #EEEEEE;
+  --p-fg: rgba(0, 0, 0, 0.90);
+  --p-fg-muted: rgba(0, 0, 0, 0.60);
+  --p-fg-subtle: rgba(0, 0, 0, 0.42);
+  --p-ctrl-bg: #FFFFFF;
+  --p-ctrl-alt: #F5F5F5;
+  --p-ctrl-border: rgba(0, 0, 0, 0.14);
+  --p-ctrl-bottom: rgba(0, 0, 0, 0.34); /* Fluent 标志性底边立体线 */
+  --p-border: rgba(0, 0, 0, 0.08);
+  --p-hover: rgba(0, 0, 0, 0.038);
+  --p-selected: rgba(72, 72, 78, 0.12);
+  --p-accent: var(--os-accent, #48484E);
+  --p-accent-fg: #FFFFFF;
+  --p-titlebar: #EAEAEA;
+  --r-win: 8px;
+  --r-ctrl: 4px;
+  --r-nav: 4px;
+  --ctrl-shadow: 0 1px 0 rgba(0,0,0,0.06);
+  --ok: #0F7B0F; --warn: #9D5D00; --diff-add: #ECF8EE; --diff-add-fg: #0F6A0F; --diff-del: #FDEEEE; --diff-del-fg: #C42B1C;
+}
+.host-fluent[data-scheme="dark"] {
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --p-bg: #1C1C1C;
+  --p-alt-bg: #252525;
+  --p-rail-bg: #202020;
+  --p-fg: #FFFFFF;
+  --p-fg-muted: rgba(255, 255, 255, 0.72);
+  --p-fg-subtle: rgba(255, 255, 255, 0.45);
+  --p-ctrl-bg: rgba(255, 255, 255, 0.065);
+  --p-ctrl-alt: rgba(255, 255, 255, 0.04);
+  --p-ctrl-border: rgba(255, 255, 255, 0.09);
+  --p-ctrl-bottom: rgba(255, 255, 255, 0.24);
+  --p-border: rgba(255, 255, 255, 0.08);
+  --p-hover: rgba(255, 255, 255, 0.05);
+  --p-selected: rgba(184, 184, 194, 0.18);
+  --p-accent: var(--os-accent-dark, #B8B8C2);
+  --p-accent-fg: #18191B;
+  --p-titlebar: #181818;
+  --r-win: 8px;
+  --r-ctrl: 4px;
+  --r-nav: 4px;
+  --ctrl-shadow: none;
+  --ok: #6CCB5F; --warn: #FCE100; --diff-add: #142818; --diff-add-fg: #7CE38B; --diff-del: #2D1618; --diff-del-fg: #FF99A4;
+}
+
+/* ---------------- 3. Linux · Cosmic (Slint CosmicPalette · 桌面推荐) ---------------- */
+.host-cosmic[data-scheme="light"] {
+  --font: "Fira Sans", "Cantarell", "Noto Sans CJK SC", system-ui, sans-serif;
+  --p-bg: #F7F7F7;
+  --p-alt-bg: #EAEAEA;             /* Cosmic neutral surface layering */
+  --p-rail-bg: #DFDFDF;
+  --p-fg: #292929;
+  --p-fg-muted: #585858;
+  --p-fg-subtle: #7A7A7A;
+  --p-ctrl-bg: #FFFFFF;
+  --p-ctrl-alt: #E2E2E2;
+  --p-ctrl-border: rgba(41, 41, 41, 0.22);
+  --p-border: rgba(41, 41, 41, 0.13);
+  --p-hover: rgba(99, 99, 99, 0.10);
+  --p-selected: rgba(72, 72, 78, 0.12);
+  --p-accent: var(--os-accent, #48484E);
+  --p-accent-fg: #FFFFFF;
+  --p-titlebar: #DADADA;
+  --r-win: 8px;
+  --r-ctrl: 8px;                   /* Cosmic 标志圆润胶囊/半圆角控件 */
+  --r-nav: 7px;
+  --ctrl-shadow: none;
+  --ok: #157347; --warn: #9A5700; --diff-add: #E7F6EC; --diff-add-fg: #115E38; --diff-del: #FCEBEC; --diff-del-fg: #B02A37;
+}
+.host-cosmic[data-scheme="dark"] {
+  --font: "Fira Sans", "Cantarell", "Noto Sans CJK SC", system-ui, sans-serif;
+  --p-bg: #1B1B1B;
+  --p-alt-bg: #252525;
+  --p-rail-bg: #161616;
+  --p-fg: #DEDEDE;
+  --p-fg-muted: #9E9E9E;
+  --p-fg-subtle: #6E6E6E;
+  --p-ctrl-bg: #2E2E2E;
+  --p-ctrl-alt: #222222;
+  --p-ctrl-border: rgba(196, 196, 196, 0.22);
+  --p-border: rgba(196, 196, 196, 0.12);
+  --p-hover: rgba(255, 255, 255, 0.06);
+  --p-selected: rgba(184, 184, 194, 0.18);
+  --p-accent: var(--os-accent-dark, #B8B8C2);
+  --p-accent-fg: #18191B;
+  --p-titlebar: #131313;
+  --r-win: 8px;
+  --r-ctrl: 8px;
+  --r-nav: 7px;
+  --ctrl-shadow: none;
+  --ok: #4ADE80; --warn: #FBBF24; --diff-add: #12281D; --diff-add-fg: #6EE7B7; --diff-del: #2C161A; --diff-del-fg: #FDA4AF;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--board);
+  color: var(--board-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: transparent; cursor: pointer; padding: 0; }
+code, kbd, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ================= Studio Header Controls ================= */
+.page-wrap { max-width: 1480px; margin: 0 auto; padding: 18px 24px 44px; }
+.studio-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.studio-head h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.3px; }
+.studio-head p { margin: 3px 0 0; font-size: 12px; color: var(--board-sub); }
+.toolbar-groups { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.seg-bar {
+  display: inline-flex;
+  align-items: center;
+  background: var(--board-card);
+  border: 1px solid var(--board-line);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-bar-label {
+  font-size: 11px;
+  color: var(--board-sub);
+  padding: 0 7px;
+  border-right: 1px solid var(--board-line);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.seg-bar button {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--board-sub);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.seg-bar button:hover { color: var(--board-ink); }
+.seg-bar button.active {
+  background: var(--board);
+  color: var(--board-ink);
+  font-weight: 600;
+}
+.accent-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  border: 1px solid rgba(0,0,0,0.18);
+}
+
+/* ================= Native Window Shell (1:1 & Mini Grid Shared) ================= */
+.os-window {
+  font-family: var(--font);
+  background: var(--p-bg);
+  color: var(--p-fg);
+  border: 1px solid var(--p-ctrl-border);
+  border-radius: var(--r-win);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.11);
+}
+.os-window.hero-scale { height: 690px; }
+.os-window.mini-scale { height: 420px; font-size: 11px; box-shadow: 0 6px 18px rgba(0,0,0,0.07); }
+
+/* Native OS Window Titlebars (System Decoration, NOT Custom Fake App Header) */
+.os-titlebar {
+  height: 30px;
+  background: var(--p-titlebar);
+  border-bottom: 1px solid var(--p-border);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--p-fg-muted);
+  user-select: none;
+  flex: none;
+}
+.mac-lights { display: flex; gap: 7px; align-items: center; width: 64px; }
+.mac-lights i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.mac-lights i:nth-child(1) { background: #FF5F57; border: 0.5px solid #E0443E; }
+.mac-lights i:nth-child(2) { background: #FEBC2E; border: 0.5px solid #D89E24; }
+.mac-lights i:nth-child(3) { background: #28C840; border: 0.5px solid #1AAB29; }
+
+.win-captions { display: flex; align-items: center; height: 100%; margin-right: -12px; }
+.win-captions span { width: 38px; height: 100%; display: grid; place-items: center; font-size: 10px; }
+.linux-captions { display: flex; gap: 8px; align-items: center; }
+.linux-captions span {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: var(--p-hover);
+  border: 1px solid var(--p-border);
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+}
+
+/* App Command Bar (Row 1 inside Window Content) */
+.app-cmdbar {
+  height: 40px;
+  background: var(--p-alt-bg);
+  border-bottom: 1px solid var(--p-border);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+}
+.cmd-ctx { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.host-select-btn {
+  height: 26px;
+  padding: 0 9px;
+  background: var(--p-ctrl-bg);
+  border: 1px solid var(--p-ctrl-border);
+  border-radius: var(--r-ctrl);
+  box-shadow: var(--ctrl-shadow);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.host-fluent .host-select-btn { border-bottom-color: var(--p-ctrl-bottom); }
+
+.cmd-search-wrap {
+  flex: 1;
+  max-width: 420px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Host-Specific LineEdit Physics */
+.std-lineedit {
+  flex: 1;
+  height: 26px;
+  background: var(--p-ctrl-bg);
+  border: 1px solid var(--p-ctrl-border);
+  border-radius: var(--r-ctrl);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--p-fg-muted);
+}
+.std-lineedit input {
+  border: 0; outline: none; background: transparent; width: 100%; font-size: 12px; color: var(--p-fg);
+}
+.std-lineedit input::placeholder { color: var(--p-fg-subtle); }
+.std-lineedit:focus-within { border-color: var(--p-accent); box-shadow: 0 0 0 2px var(--p-selected); }
+/* Fluent LineEdit signature bottom accent strip */
+.host-fluent .std-lineedit {
+  border-bottom: 1.5px solid var(--p-ctrl-bottom);
+  box-shadow: none;
+}
+.host-fluent .std-lineedit:focus-within {
+  border-color: var(--p-ctrl-border);
+  border-bottom: 2px solid var(--p-accent);
+  box-shadow: none;
+}
+.std-chip-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--p-ctrl-border);
+  background: var(--p-ctrl-bg);
+  font-size: 11.5px;
+  color: var(--p-fg-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.std-chip-btn.active {
+  background: var(--p-selected);
+  border-color: var(--p-accent);
+  color: var(--p-fg);
+  font-weight: 600;
+}
+
+.std-primary-split {
+  display: inline-flex;
+  height: 26px;
+  border-radius: var(--r-ctrl);
+  overflow: hidden;
+  background: var(--p-accent);
+  color: var(--p-accent-fg);
+  box-shadow: var(--ctrl-shadow);
+}
+.std-primary-split button {
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.std-primary-split .drop {
+  padding: 0 6px;
+  border-left: 1px solid rgba(128,128,128,0.35);
+  font-size: 10px;
+}
+
+.std-icon-btn {
+  width: 26px; height: 26px;
+  border-radius: var(--r-ctrl);
+  color: var(--p-fg-muted);
+  display: grid;
+  place-items: center;
+}
+.std-icon-btn:hover { background: var(--p-hover); color: var(--p-fg); }
+.std-icon-btn.active { background: var(--p-selected); color: var(--p-fg); }
+
+/* ================= Scheme 2 Fixed 3-Pane Skeleton ================= */
+.pane-grid { flex: 1; display: flex; min-height: 0; }
+
+/* Rail 1: 58px Primary 6-Tab Rail */
+.rail-1 {
+  width: 58px;
+  background: var(--p-rail-bg);
+  border-right: 1px solid var(--p-border);
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.rail-btn {
+  width: 48px;
+  padding: 6px 2px 5px;
+  border-radius: var(--r-nav);
+  color: var(--p-fg-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  position: relative;
+}
+.rail-btn:hover { background: var(--p-hover); color: var(--p-fg); }
+.rail-btn.active {
+  background: var(--p-selected);
+  color: var(--p-fg);
+  font-weight: 600;
+}
+/* Fluent & Cosmic crisp accent pill indicator */
+.host-fluent .rail-btn.active::before {
+  content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: var(--p-accent);
+}
+.host-cupertino .rail-btn.active {
+  background: var(--p-ctrl-bg);
+  box-shadow: 0 1px 2.5px rgba(0,0,0,0.10);
+}
+.rail-divider { width: 26px; height: 1px; background: var(--p-border); margin: 4px 0; }
+
+/* Pane 1: 188px Secondary Category / Directory */
+.pane-sub {
+  width: 188px;
+  background: var(--p-alt-bg);
+  border-right: 1px solid var(--p-border);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+}
+.pane-head {
+  height: 33px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--p-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--p-fg-muted);
+  flex: none;
+}
+.sub-nav-list { padding: 6px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sub-cap { font-size: 10px; font-weight: 600; color: var(--p-fg-subtle); padding: 7px 8px 2px; }
+.sub-nav-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r-nav);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--p-fg-muted);
+  position: relative;
+}
+.sub-nav-btn:hover { background: var(--p-hover); color: var(--p-fg); }
+.sub-nav-btn.active {
+  background: var(--p-selected);
+  color: var(--p-fg);
+  font-weight: 600;
+}
+.host-cupertino .sub-nav-btn.active {
+  background: var(--p-accent);
+  color: var(--p-accent-fg);
+}
+.host-cupertino .sub-nav-btn.active .sub-badge { color: var(--p-accent-fg) !important; opacity: 0.9; }
+.host-fluent .sub-nav-btn.active::before {
+  content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--p-accent);
+}
+.sub-badge { font-family: var(--mono); font-size: 10.5px; color: var(--p-fg-subtle); }
+.sub-badge.dirty { color: var(--p-accent); font-weight: 600; }
+
+/* Pane 2: Locked-Density Setting Canvas */
+.pane-main {
+  flex: 1;
+  min-width: 0;
+  background: var(--p-bg);
+  display: flex;
+  flex-direction: column;
+}
+.rows-area { flex: 1; overflow-y: auto; padding: 2px 0 12px; }
+.tree-sec-head {
+  height: 30px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--p-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--p-fg-muted);
+  margin-top: 4px;
+}
+.tree-guide-box {
+  margin-left: 22px;
+  border-left: 1px dashed var(--p-ctrl-border);
+}
+.cfg-row {
+  min-height: 50px;
+  padding: 7px 16px 7px 14px;
+  border-bottom: 1px solid var(--p-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  position: relative;
+}
+.cfg-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 24px;
+  width: 9px;
+  border-top: 1px dashed var(--p-ctrl-border);
+}
+.cfg-row:hover { background: var(--p-hover); }
+.cfg-row.selected { background: var(--p-selected); }
+.cfg-row.dirty::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: 1px;
+  background: var(--p-accent);
+}
+.row-text { min-width: 0; flex: 1; }
+.row-l1 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.row-title { font-size: 12.8px; font-weight: 560; }
+.row-key { font-family: var(--mono); font-size: 11px; color: var(--p-fg-subtle); }
+.row-prov { font-size: 11px; color: var(--p-fg-muted); }
+.row-prov.dirty { color: var(--p-accent); font-weight: 600; }
+.row-l2 { font-size: 11.5px; color: var(--p-fg-muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Host-Native std-widgets Atom Controls */
+.row-ctrls { display: flex; align-items: center; gap: 6px; flex: none; }
+.micro-act {
+  width: 23px; height: 23px;
+  border-radius: 4px;
+  color: var(--p-fg-muted);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+}
+.cfg-row:hover .micro-act, .cfg-row.dirty .micro-act.always, .cfg-row.selected .micro-act { opacity: 1; }
+.micro-act:hover { background: var(--p-ctrl-bg); box-shadow: 0 0 0 1px var(--p-ctrl-border); color: var(--p-fg); }
+
+/* std-widgets SpinBox / Stepper */
+.std-spinbox {
+  height: 26px;
+  background: var(--p-ctrl-bg);
+  border: 1px solid var(--p-ctrl-border);
+  border-radius: var(--r-ctrl);
+  box-shadow: var(--ctrl-shadow);
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+.host-fluent .std-spinbox { border-bottom-color: var(--p-ctrl-bottom); }
+.std-spinbox button { width: 24px; height: 100%; color: var(--p-fg-muted); font-family: var(--mono); }
+.std-spinbox button:hover { background: var(--p-hover); color: var(--p-fg); }
+.std-spinbox span {
+  min-width: 32px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  border-left: 1px solid var(--p-border);
+  border-right: 1px solid var(--p-border);
+}
+
+/* std-widgets ComboBox (with authentic Cupertino blue chevron cap vs Fluent/Cosmic chevron) */
+.std-combobox {
+  height: 26px;
+  min-width: 112px;
+  padding: 0 8px;
+  background: var(--p-ctrl-bg);
+  border: 1px solid var(--p-ctrl-border);
+  border-radius: var(--r-ctrl);
+  box-shadow: var(--ctrl-shadow);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: relative;
+}
+.host-fluent .std-combobox { border-bottom-color: var(--p-ctrl-bottom); }
+.host-cupertino .std-combobox { padding-right: 24px; }
+.host-cupertino .std-combobox .combo-cap {
+  position: absolute;
+  right: 3px; top: 3px; bottom: 3px;
+  width: 17px;
+  border-radius: 4px;
+  background: var(--p-accent);
+  color: var(--p-accent-fg);
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  line-height: 1;
+}
+
+/* std-widgets Switch (Authentic Cupertino, Fluent and COSMIC variants) */
+.std-switch {
+  width: 36px; height: 20px;
+  border-radius: 12px;
+  background: var(--p-ctrl-alt);
+  border: 1px solid var(--p-ctrl-border);
+  position: relative;
+  transition: background 120ms;
+}
+.std-switch::after {
+  content: "";
+  position: absolute;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.22);
+  top: 2px; left: 2px;
+  transition: transform 120ms;
+}
+/* Fluent off-state has distinct border + dark/muted inner dot */
+.host-fluent .std-switch { background: transparent; border: 1.5px solid var(--p-fg-muted); }
+.host-fluent .std-switch::after { width: 10px; height: 10px; top: 3.5px; left: 4px; background: var(--p-fg-muted); box-shadow: none; }
+.std-switch.on { background: var(--p-accent); border-color: var(--p-accent); }
+.std-switch.on::after { transform: translateX(16px); background: var(--p-accent-fg); }
+.host-cupertino .std-switch.on::after { background: var(--p-accent-fg); }
+.host-fluent .std-switch.on::after { width: 12px; height: 12px; top: 2.5px; left: 3px; transform: translateX(16px); background: var(--p-accent-fg); }
+
+.std-button {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--p-ctrl-bg);
+  border: 1px solid var(--p-ctrl-border);
+  border-radius: var(--r-ctrl);
+  box-shadow: var(--ctrl-shadow);
+  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.host-fluent .std-button { border-bottom-color: var(--p-ctrl-bottom); }
+.std-button:hover { background: var(--p-hover); }
+.std-button.active-insp { border-color: var(--p-accent); color: var(--p-accent); font-weight: 600; }
+
+.std-readonly {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-ctrl);
+  border: 1px dashed var(--p-ctrl-border);
+  background: var(--p-alt-bg);
+  color: var(--p-fg-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Pane 3: 296px Right Inspector */
+.pane-insp {
+  width: 298px;
+  background: var(--p-alt-bg);
+  border-left: 1px solid var(--p-border);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+}
+.pane-insp.hidden { display: none; }
+.insp-seg {
+  height: 33px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--p-border);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.insp-seg button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-ctrl);
+  font-size: 11px;
+  color: var(--p-fg-muted);
+}
+.insp-seg button.active {
+  background: var(--p-ctrl-bg);
+  color: var(--p-fg);
+  font-weight: 600;
+  box-shadow: var(--ctrl-shadow);
+  border: 1px solid var(--p-border);
+}
+.insp-scroll { flex: 1; overflow-y: auto; padding: 11px; display: flex; flex-direction: column; gap: 10px; }
+.patch-box {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  background: var(--p-bg);
+  border: 1px solid var(--p-border);
+  border-radius: var(--r-ctrl);
+  padding: 8px 10px;
+}
+.ln-add { background: var(--diff-add); color: var(--diff-add-fg); display: block; margin: 0 -10px; padding: 0 10px; }
+.ln-del { background: var(--diff-del); color: var(--diff-del-fg); display: block; margin: 0 -10px; padding: 0 10px; }
+.kv-card {
+  background: var(--p-bg);
+  border: 1px solid var(--p-border);
+  border-radius: var(--r-ctrl);
+  font-size: 11.2px;
+}
+.kv-line { padding: 6px 9px; border-bottom: 1px solid var(--p-border); display: flex; justify-content: space-between; gap: 8px; }
+.kv-line:last-child { border-bottom: 0; }
+
+/* Merged 34px Single-Line Status + IME Test Strip */
+.os-statusbar {
+  height: 34px;
+  background: var(--p-alt-bg);
+  border-top: 1px solid var(--p-border);
+  padding: 0 10px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--p-fg-muted);
+  flex: none;
+}
+.ok-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; margin-right: 5px; }
+
+/* ================= 4-Platform Side-by-Side Comparison Matrix ================= */
+.section-divider {
+  margin: 30px 0 14px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.section-divider h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.section-divider span { font-size: 12px; color: var(--board-sub); }
+
+.quad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+@media (max-width: 1320px) { .quad-grid { grid-template-columns: 1fr; } }
+
+.quad-card {
+  background: var(--board-card);
+  border: 1px solid var(--board-line);
+  border-radius: 10px;
+  padding: 13px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.quad-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.quad-head strong { font-size: 13.5px; }
+.quad-head code { font-size: 11px; color: var(--board-sub); background: var(--board); padding: 2px 6px; border-radius: 4px; }
+.quad-note { font-size: 11.5px; color: var(--board-sub); display: flex; justify-content: space-between; gap: 8px; }
+.quad-activate { color: var(--board-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+
+/* Compact scaling overrides inside .mini-scale */
+.mini-scale .os-titlebar { height: 24px; font-size: 10px; }
+.mini-scale .app-cmdbar { height: 32px; padding: 0 8px; }
+.mini-scale .host-select-btn, .mini-scale .std-lineedit, .mini-scale .std-chip-btn, .mini-scale .std-primary-split, .mini-scale .std-spinbox, .mini-scale .std-combobox, .mini-scale .std-button { height: 22px; font-size: 10px; }
+.mini-scale .rail-1 { width: 46px; padding: 5px 2px; }
+.mini-scale .rail-btn { width: 40px; font-size: 9px; padding: 4px 1px; }
+.mini-scale .rail-btn svg { width: 12px; height: 12px; }
+.mini-scale .pane-sub { width: 132px; }
+.mini-scale .sub-nav-btn { height: 23px; font-size: 10px; padding: 0 6px; }
+.mini-scale .pane-insp { width: 178px; }
+.mini-scale .cfg-row { min-height: 40px; padding: 5px 10px; }
+.mini-scale .row-title { font-size: 10.8px; }
+.mini-scale .row-key, .mini-scale .row-prov, .mini-scale .row-l2 { font-size: 9.5px; }
+.mini-scale .os-statusbar { height: 26px; font-size: 9.5px; }
+</style>
+</head>
+<body>
+
+<div class="page-wrap">
+  <!-- Top Switcher -->
+  <header class="studio-head">
+    <div>
+      <h1>Rime GUI · 宿主贴合三栏工作台草图（石墨灰 · 多平台原生皮肤）</h1>
+      <p>固定 <strong>三栏网格与 50px 紧凑行密度</strong>，石墨灰强调色和原子控件直接映射 Slint 1.19.1 标准 <code>Palette</code> 与 <code>std-widgets</code>。</p>
+    </div>
+    <div class="toolbar-groups">
+      <div class="seg-bar" role="group" aria-label="宿主样式切换">
+        <span class="seg-bar-label">SLINT_STYLE</span>
+        <button data-host-pick="cupertino" class="active"> macOS · Cupertino</button>
+        <button data-host-pick="fluent">⊞ Win11 · Fluent</button>
+        <button data-host-pick="cosmic">🐧 Linux · Cosmic (推荐)</button>
+              </div>
+      <div class="seg-bar" role="status" aria-label="当前强调色">
+        <span class="seg-bar-label">强调色</span>
+        <button class="active" aria-pressed="true"><i class="accent-dot" style="background:#48484E"></i>石墨灰（固定）</button>
+      </div>
+      <div class="seg-bar" role="group" aria-label="日夜模式">
+        <button data-mode-pick="light" class="active">☀ 浅色</button>
+        <button data-mode-pick="dark">☾ 深色</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 1:1 Interactive Hero Workbench -->
+  <div id="hero-mount"></div>
+
+  <!-- 2x2 Side-by-Side All-Host Comparison -->
+  <div class="section-divider">
+    <h2>三套宿主样式同屏并排对照（共享同一份 `.slint` 布局与 `Palette` 令牌）</h2>
+    <span>切换右上角「浅色 / 深色」可同时观察三端表现；强调色固定为石墨灰，Linux 采用 <code>cosmic</code> 控件基线。</span>
+  </div>
+  <section class="quad-grid" id="quad-mount"></section>
+</div>
+
+<script>
+/* 宿主环境元数据：连目标输入法前端也自动贴合对应操作系统真实环境 */
+const hostMeta = {
+  cupertino: {
+    cls: 'host-cupertino',
+    badge: 'SLINT_STYLE=cupertino',
+    osName: 'macOS · Cupertino',
+    frontend: '鼠须管 Squirrel',
+    dir: '~/Library/Rime',
+    windowTitle: 'Rime GUI — 鼠须管 (~/Library/Rime)',
+    chrome: 'mac',
+    summary: '贴合 macOS 系统设置：圆角描边控件、双箭头石墨下拉帽、胶囊开关与柔和侧栏层级。'
+  },
+  fluent: {
+    cls: 'host-fluent',
+    badge: 'SLINT_STYLE=fluent',
+    osName: 'Windows 11 · Fluent',
+    frontend: '小狼毫 Weasel',
+    dir: '%APPDATA%\\Rime',
+    windowTitle: 'Rime GUI — 小狼毫 (%APPDATA%\\Rime)',
+    chrome: 'win',
+    summary: '贴合 Win11 设置：4px 利落圆角、输入框聚焦底部 2px 强调条、空心胶囊关态开关与左缘 3px 选中竖条。'
+  },
+  cosmic: {
+    cls: 'host-cosmic',
+    badge: 'SLINT_STYLE=cosmic (Linux 推荐)',
+    osName: 'Linux · Cosmic',
+    frontend: 'Fcitx5-Rime / IBus-Rime',
+    dir: '~/.local/share/fcitx5/rime',
+    windowTitle: 'Rime GUI — Fcitx5-Rime',
+    chrome: 'linux',
+    summary: '专为现代 Linux 桌面设计：8px 紧凑网格、清晰控件描边与 COSMIC 宿主层级；Rime 前端由适配器探测。'
+  },
+};
+
+const accentOverrides = {
+  graphite: { light: '#48484E', dark: '#B8B8C2' }
+};
+
+const settings = [
+  { id: 'page_size', group: '候选菜单 · menu', tabs: ['common','special','all'], sub: 'schema', cat: 'menu', title: '每页候选词数量', key: 'menu/page_size', desc: '单页候选上限 (1–10)，修改后触发方案编译校验。', type: 'spin', base: 5, val: 7, file: 'luna_pinyin.custom.yaml' },
+  { id: 'layout', group: '候选菜单 · menu', tabs: ['common','special','all'], sub: 'frontend', cat: 'ui', title: '候选窗排列方向', key: 'style/candidate_list_layout', desc: '使用宿主原生 ComboBox 呈现枚举选项。', type: 'combo', options: ['横向 (linear)', '纵向 (stacked)'], base: '横向 (linear)', val: '横向 (linear)', file: 'frontend.custom.yaml' },
+  { id: 'completion', group: '翻译与拼写 · translator / speller', tabs: ['common','special','all'], sub: 'schema', cat: 'trans', title: '编码自动补全', key: 'translator/enable_completion', desc: '提示尚未输入完整的长编码词条，使用宿主原生 Switch。', type: 'switch', base: false, val: true, file: 'luna_pinyin.custom.yaml' },
+  { id: 'algebra', group: '翻译与拼写 · translator / speller', tabs: ['special','all'], sub: 'schema', cat: 'speller', title: '拼写运算与模糊音', key: 'speller/algebra', desc: '点击在右侧检视栏直接结构化编辑规则表，免弹窗遮挡。', type: 'rules', count: 14, base: 14, val: 14, saved: true, file: 'luna_pinyin.custom.yaml' },
+  { id: 'font_pt', group: '前端外观 · style', tabs: ['common','special','all'], sub: 'frontend', cat: 'ui', title: '候选字号 (pt)', key: 'style/font_point', desc: '当前目标前端渲染字号，跨平台按适配器独立映射。', type: 'spin', base: 16, val: 16, file: 'frontend.custom.yaml' },
+  { id: 'ver', group: '运行环境探测 · runtime', tabs: ['special','all'], sub: 'frontend', cat: 'runtime', title: '引擎版本探测', key: 'runtime/librime', desc: '只读环境事实，可复制文本但不可通过补丁覆盖。', type: 'readonly', base: 'librime 1.11.2', val: 'librime 1.11.2', file: '只读' }
+];
+
+const navConfig = {
+  schemas: { label: '方案', title: '输入方案', subs: [['installed','已安装方案 (3)'],['plum','获取配方 (plum)']] },
+  dicts:   { label: '词库', title: '词典与词库', subs: [['sys','系统 / 扩展词库'],['user','用户词典 (.userdb)'],['phrase','自定义短语']] },
+  plugins: { label: '插件', title: '插件与扩展', subs: [['all_ext','能力四态清单 (2)']] },
+  common:  { label: '常用', title: '常用配置', subs: [['freq','高频设置投影']] },
+  special: { label: '特化', title: '特化配置', subs: [['schema','当前方案 · 明月拼音'],['frontend','平台前端专属']] },
+  all:     { label: '全部', title: '全部配置', subs: [['all','全部字段 (357)'],['menu','候选菜单'],['trans','词典与翻译'],['speller','拼写与分段'],['ui','前端外观'],['runtime','运行态只读']] }
+};
+
+const icons = {
+  schemas: '<rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/>',
+  dicts:   '<path d="M4 4h6a3 3 0 0 1 3 3v13a4 4 0 0 0-4-2H4zM20 4h-6a3 3 0 0 0-3 3v13a4 4 0 0 1 4-2h5z"/>',
+  plugins: '<path d="M12 3v4m0 10v4M3 12h4m10 0h4m-2.6-6.4-2.8 2.8m-5.2 5.2-2.8 2.8m0-10.8 2.8 2.8m5.2 5.2 2.8 2.8"/>',
+  common:  '<path d="M4 7h16M4 17h16M8 4v6M16 14v6"/>',
+  special: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+  all:     '<path d="M5 4v16h14M5 9h9M5 14h14"/>'
+};
+
+let state = {
+  host: 'cupertino',
+  mode: 'light',
+  tab: 'special',
+  sub: 'schema',
+  query: '',
+  dirtyOnly: false,
+  autoDeploy: false,
+  inspOpen: true,
+  inspTab: 'patch',
+  sel: 'page_size'
+};
+
+const isDirty = s => s.type !== 'readonly' && s.val !== s.base;
+const dirtyItems = () => settings.filter(isDirty);
+
+function accentInlineStyle() {
+  const ov = accentOverrides.graphite;
+  if (!ov) return '';
+  return `--os-accent:${ov.light};--os-accent-dark:${ov.dark};`;
+}
+
+function renderTitlebar(h) {
+  if (h.chrome === 'mac') {
+    return `<div class="os-titlebar"><div class="mac-lights"><i></i><i></i><i></i></div><span style="font-weight:550">${h.windowTitle}</span><span style="width:64px;text-align:right;font-family:var(--mono);font-size:10px">原生标题栏</span></div>`;
+  }
+  if (h.chrome === 'win') {
+    return `<div class="os-titlebar"><span style="display:flex;align-items:center;gap:7px"><strong style="color:var(--p-accent)">R</strong><span>${h.windowTitle}</span></span><div class="win-captions"><span>—</span><span>▢</span><span>✕</span></div></div>`;
+  }
+  return `<div class="os-titlebar"><span style="width:48px"></span><span style="font-weight:600">${h.windowTitle}</span><div class="linux-captions"><span>–</span><span>□</span><span>×</span></div></div>`;
+}
+
+function buildWindowHTML(hostKey, mini = false) {
+  const h = hostMeta[hostKey];
+  const dirty = dirtyItems();
+  const activeTab = mini ? 'special' : state.tab;
+  const activeSub = mini ? 'schema' : state.sub;
+
+  // Filter rows
+  let rows = settings.filter(s => {
+    if (!s.tabs.includes(activeTab)) return false;
+    if (activeTab === 'special') return mini ? true : s.sub === activeSub;
+    if (activeTab === 'all' && activeSub !== 'all') return s.cat === activeSub;
+    return true;
+  });
+  if (!mini && state.dirtyOnly) rows = rows.filter(isDirty);
+  if (!mini && state.query) {
+    const q = state.query.toLowerCase();
+    rows = rows.filter(s => s.title.toLowerCase().includes(q) || s.key.toLowerCase().includes(q));
+  }
+  if (mini) rows = rows.slice(0, 4);
+
+  const renderControl = s => {
+    if (s.type === 'spin') {
+      return `<div class="std-spinbox"><button data-act="spin" data-id="${s.id}" data-d="-1">−</button><span>${s.val}</span><button data-act="spin" data-id="${s.id}" data-d="1">+</button></div>`;
+    }
+    if (s.type === 'combo') {
+      const cap = hostKey === 'cupertino' ? `<span class="combo-cap">⌃⌄</span>` : `<span style="font-size:10px;color:var(--p-fg-muted)">▾</span>`;
+      return `<button class="std-combobox" data-act="combo" data-id="${s.id}"><span>${s.val}</span>${cap}</button>`;
+    }
+    if (s.type === 'switch') {
+      return `<button class="std-switch ${s.val ? 'on' : ''}" data-act="switch" data-id="${s.id}" aria-label="${s.title}"></button>`;
+    }
+    if (s.type === 'rules') {
+      const on = !mini && state.inspOpen && state.inspTab === 'rules';
+      return `<button class="std-button ${on ? 'active-insp' : ''}" data-act="rules" data-id="${s.id}"><span class="mono">${s.count} 条规则</span><span>▸</span></button>`;
+    }
+    return `<span class="std-readonly">${s.val}</span>`;
+  };
+
+  let mainContent = '';
+  if (!mini && ['schemas','dicts','plugins'].includes(activeTab)) {
+    const resMap = {
+      schemas: [
+        ['明月拼音 · luna_pinyin', '已启用 #1 · 依赖词库完备', '配置此方案'],
+        ['自然码双拼 · double_pinyin', '已安装未启用 · 停用不删共享词库', '启用']
+      ],
+      dicts: [
+        ['luna_pinyin.extended.dict.yaml', '静态系统/扩展词库源 · 24.8 万词', '导入源词表…'],
+        ['luna_pinyin.userdb', '用户学习数据库 · Restore 为合并语义', '导出快照'],
+        ['custom_phrase.txt', '自定义短语编码/权重表 · 38 条', '检视栏编辑']
+      ],
+      plugins: [
+        ['Octagram 八股文语言模型', '①模块具备 → ②模型已装 → ③待写方案引用 → ④未部署', '生成启用计划'],
+        ['Lua 日期时间翻译器', '①模块具备 → ②脚本已装 → ③2 方案引用 → ④已部署', '停用功能']
+      ]
+    };
+    mainContent = (resMap[activeTab] || []).map(([t, sub, btn], i) => `
+      <div class="cfg-row ${i===0?'selected':''}">
+        <div class="row-text">
+          <div class="row-l1"><span class="row-title">${t}</span></div>
+          <div class="row-l2">${sub}</div>
+        </div>
+        <button class="std-button" data-act="goto-schema">${btn}</button>
+      </div>`).join('');
+  } else {
+    mainContent = `
+      <div class="tree-sec-head">
+        <span>▾ 输入、候选与外观 <code class="mono" style="font-weight:400;color:var(--p-fg-subtle)">menu / translator / style</code></span>
+        <span class="mono" style="font-size:10.5px;color:var(--p-accent)">${dirty.length ? `待应用 ${dirty.length}` : '已同步'}</span>
+      </div>
+      <div class="tree-guide-box">
+        ${rows.map(s => {
+          const d = isDirty(s);
+          const prov = s.type === 'readonly'
+            ? `🔒 只读探测`
+            : (d ? `● 待修改 (原: ${s.base})` : (s.saved ? `· 本级已保存` : `· 继承默认`));
+          return `
+            <div class="cfg-row ${d ? 'dirty' : ''} ${state.sel === s.id && !mini ? 'selected' : ''}" data-act="sel" data-id="${s.id}">
+              <div class="row-text">
+                <div class="row-l1">
+                  <span class="row-title">${s.title}</span>
+                  <code class="row-key">${s.key}</code>
+                  <span class="row-prov ${d ? 'dirty' : ''}">${prov}</span>
+                </div>
+                ${mini ? '' : `<div class="row-l2">${s.desc}</div>`}
+              </div>
+              <div class="row-ctrls">
+                ${!mini && d ? `<button class="micro-act always" data-act="reset" data-id="${s.id}" title="撤销本级草稿">↺</button>` : ''}
+                ${!mini && activeTab !== 'all' ? `<button class="micro-act" data-act="jump" data-id="${s.id}" title="定位到全部配置">↗</button>` : ''}
+                ${renderControl(s)}
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  // Inspector content
+  let inspBody = '';
+  if (mini || state.inspTab === 'patch') {
+    inspBody = `
+      <div style="font-size:10.5px;font-weight:600;color:var(--p-fg-muted);display:flex;justify-content:space-between">
+        <span>只读补丁 Diff</span><span class="mono">未落盘</span>
+      </div>
+      <div class="patch-box">
+        <span style="color:var(--p-fg-subtle)"># luna_pinyin.custom.yaml</span><br>
+        <span>patch:</span>
+        ${dirty.length ? dirty.map(d => `<span class="ln-del">- # 原值: ${d.base}</span><span class="ln-add">+ "${d.key}": ${d.val}</span>`).join('') : '<br><span style="color:var(--p-fg-subtle)"># 无待应用修改</span>'}
+      </div>
+      ${mini ? '' : `
+      <div class="kv-card">
+        <div class="kv-line"><span style="color:var(--p-fg-subtle)">Palette 映射</span><span class="mono">${h.badge.split(' ')[0]}</span></div>
+        <div class="kv-line"><span style="color:var(--p-fg-subtle)">编译影响</span><span>schema 变更重验 prism</span></div>
+        <div class="kv-line"><span style="color:var(--p-fg-subtle)">未知键保护</span><span>局部写入·保留原注释</span></div>
+      </div>`}`;
+  } else if (state.inspTab === 'rules') {
+    inspBody = `
+      <div style="font-size:11px;font-weight:600">结构化规则表 · speller/algebra</div>
+      <div class="kv-card">
+        <div class="kv-line"><span>zh/ch/sh → z/c/s</span><code class="mono">derive/^([zcs])h/$1/</code></div>
+        <div class="kv-line"><span>首字母简拼</span><code class="mono">abbrev/^([a-z]).+$/$1/</code></div>
+        <div class="kv-line"><span>nve/lve 容错</span><code class="mono">xform/^([nl])ve$/$1ue/</code></div>
+      </div>`;
+  } else {
+    inspBody = `
+      <div style="font-size:11px;font-weight:600;display:flex;justify-content:space-between"><span>配置版本回滚</span><span style="color:var(--warn)">自动部署已挂起</span></div>
+      <div class="kv-card" style="border-color:var(--p-accent)">
+        <div class="kv-line"><strong>★ 初始版本 (默认选中)</strong><span class="mono" style="color:var(--p-accent)">固定基线</span></div>
+        <div class="kv-line"><span style="color:var(--p-fg-muted)">首次受管写入前快照，不触碰 .userdb 学习库</span></div>
+      </div>
+      <button class="std-button" data-act="rollback-exec" style="justify-content:center;background:var(--p-accent);color:var(--p-accent-fg);border-color:var(--p-accent);font-weight:600">回滚至初始版本并部署</button>`;
+  }
+
+  const subItems = navConfig[activeTab].subs;
+
+  return `
+    <div class="os-window ${h.cls} ${mini ? 'mini-scale' : 'hero-scale'}" data-scheme="${state.mode}" style="${accentInlineStyle()}">
+      ${renderTitlebar(h)}
+      <div class="app-cmdbar">
+        <div class="cmd-ctx">
+          <button class="host-select-btn">
+            <strong>${h.frontend}</strong>
+            <span class="mono" style="color:var(--p-fg-muted);font-size:10.5px">${h.dir}</span>
+            <span style="color:var(--p-fg-subtle)">▾</span>
+          </button>
+          <button class="host-select-btn">
+            <span>方案: 明月拼音</span>
+            <span style="color:var(--p-fg-subtle)">▾</span>
+          </button>
+        </div>
+        <div class="cmd-search-wrap">
+          <label class="std-lineedit">
+            <svg viewBox="0 0 24 24" style="width:13px;height:13px"><path d="m20 20-4.5-4.5M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13"/></svg>
+            ${mini
+              ? `<span style="font-size:10px;color:var(--p-fg-subtle)">搜索配置名或路径 key…</span>`
+              : `<input type="text" data-role="search" value="${state.query}" placeholder="搜索设置名、说明或路径 key (⌘K)…">`}
+          </label>
+          <button class="std-chip-btn ${!mini && state.dirtyOnly ? 'active' : ''}" data-act="toggle-dirty">
+            <span>仅草稿</span><span class="mono">${dirty.length}</span>
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          ${mini ? '' : `<button class="std-chip-btn ${state.autoDeploy ? 'active' : ''}" data-act="toggle-auto">${state.autoDeploy ? '⚡自动 2s: 开' : '自动部署: 关'}</button>`}
+          <div class="std-primary-split">
+            <button data-act="commit">${state.autoDeploy && !mini ? '↻ 手动部署' : `应用并部署 (${dirty.length})`}</button>
+            <button class="drop" data-act="open-snap" title="更多动作与版本回滚">▾</button>
+          </div>
+          ${mini ? '' : `<button class="std-icon-btn ${state.inspOpen ? 'active' : ''}" data-act="toggle-insp" title="切换右侧检视栏 (⌘I)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>`}
+        </div>
+      </div>
+
+      <div class="pane-grid">
+        <nav class="rail-1" aria-label="主导航">
+          ${['schemas','dicts','plugins'].map(k => `<button class="rail-btn ${activeTab===k?'active':''}" data-act="tab" data-tab="${k}"><svg viewBox="0 0 24 24">${icons[k]}</svg><span>${navConfig[k].label}</span></button>`).join('')}
+          <div class="rail-divider"></div>
+          ${['common','special','all'].map(k => `<button class="rail-btn ${activeTab===k?'active':''}" data-act="tab" data-tab="${k}"><svg viewBox="0 0 24 24">${icons[k]}</svg><span>${navConfig[k].label}</span></button>`).join('')}
+        </nav>
+
+        <aside class="pane-sub">
+          <div class="pane-head"><span>${navConfig[activeTab].title}</span><span class="mono">${dirty.length} 改</span></div>
+          <div class="sub-nav-list">
+            <div class="sub-cap">分组索引</div>
+            ${subItems.map(([id, name]) => `<button class="sub-nav-btn ${activeSub===id?'active':''}" data-act="sub" data-sub="${id}"><span>${name}</span></button>`).join('')}
+          </div>
+        </aside>
+
+        <main class="pane-main">
+          <div class="pane-head">
+            <span>${h.frontend} / <strong style="color:var(--p-fg)">明月拼音</strong></span>
+            <span class="mono" style="font-size:10.5px">骨架网格锁定 · 原子控件随宿主</span>
+          </div>
+          <div class="rows-area">${mainContent}</div>
+        </main>
+
+        <aside class="pane-insp ${!mini && !state.inspOpen ? 'hidden' : ''}">
+          <div class="insp-seg">
+            <button class="${(mini || state.inspTab==='patch')?'active':''}" data-act="insp-tab" data-itab="patch">补丁 Diff</button>
+            <button class="${(!mini && state.inspTab==='rules')?'active':''}" data-act="insp-tab" data-itab="rules">规则子表</button>
+            <button class="${(!mini && state.inspTab==='snap')?'active':''}" data-act="insp-tab" data-itab="snap">版本回滚</button>
+          </div>
+          <div class="insp-scroll">${inspBody}</div>
+        </aside>
+      </div>
+
+      <footer class="os-statusbar">
+        <span><i class="ok-dot"></i>已部署就绪 · 初始快照已保护 ${dirty.length ? `· ${dirty.length} 项草稿未生效` : ''}</span>
+        <label class="std-lineedit" style="max-width:${mini ? '200px' : '410px'};height:22px">
+          <span style="font-size:10.5px;white-space:nowrap">⌨ 试输入:</span>
+          <input type="text" placeholder="测试系统当前输入法候选（不保存文本）…">
+        </label>
+      </footer>
+    </div>`;
+}
+
+function renderPage() {
+  document.documentElement.dataset.mode = state.mode;
+  document.documentElement.dataset.host = state.host;
+
+  document.querySelectorAll('[data-host-pick]').forEach(b => b.classList.toggle('active', b.dataset.hostPick === state.host));
+  document.querySelectorAll('[data-mode-pick]').forEach(b => b.classList.toggle('active', b.dataset.modePick === state.mode));
+
+  document.getElementById('hero-mount').innerHTML = buildWindowHTML(state.host, false);
+
+  document.getElementById('quad-mount').innerHTML = ['cupertino', 'fluent', 'cosmic'].map(k => {
+    const h = hostMeta[k];
+    return `
+      <article class="quad-card">
+        <div class="quad-head">
+          <strong>${h.osName} · ${h.frontend}</strong>
+          <code>${h.badge}</code>
+        </div>
+        ${buildWindowHTML(k, true)}
+        <div class="quad-note">
+          <span>${h.summary}</span>
+          <button class="quad-activate" data-focus-host="${k}">在上方 1:1 窗口体验 ↑</button>
+        </div>
+      </article>`;
+  }).join('');
+}
+
+/* Interactions */
+document.querySelectorAll('[data-host-pick]').forEach(b => b.addEventListener('click', () => { state.host = b.dataset.hostPick; renderPage(); }));
+document.querySelectorAll('[data-mode-pick]').forEach(b => b.addEventListener('click', () => { state.mode = b.dataset.modePick; renderPage(); }));
+
+document.addEventListener('click', e => {
+  const focusHost = e.target.closest('[data-focus-host]');
+  if (focusHost) {
+    state.host = focusHost.dataset.focusHost;
+    renderPage();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const id = el.dataset.id;
+
+  if (act === 'tab') {
+    state.tab = el.dataset.tab;
+    state.sub = navConfig[state.tab].subs[0][0];
+  } else if (act === 'sub') {
+    state.sub = el.dataset.sub;
+  } else if (act === 'spin') {
+    const s = settings.find(x => x.id === id);
+    s.val = Math.max(1, Math.min(36, s.val + Number(el.dataset.d)));
+    state.sel = id;
+  } else if (act === 'combo') {
+    const s = settings.find(x => x.id === id);
+    s.val = s.options[(s.options.indexOf(s.val) + 1) % s.options.length];
+    state.sel = id;
+  } else if (act === 'switch') {
+    const s = settings.find(x => x.id === id);
+    s.val = !s.val;
+    state.sel = id;
+  } else if (act === 'rules') {
+    state.inspOpen = true;
+    state.inspTab = 'rules';
+    state.sel = id;
+  } else if (act === 'reset') {
+    const s = settings.find(x => x.id === id);
+    s.val = s.base;
+  } else if (act === 'jump') {
+    const s = settings.find(x => x.id === id);
+    state.tab = 'all';
+    state.sub = s.cat;
+    state.sel = id;
+  } else if (act === 'sel') {
+    state.sel = id;
+  } else if (act === 'toggle-dirty') {
+    state.dirtyOnly = !state.dirtyOnly;
+  } else if (act === 'toggle-auto') {
+    state.autoDeploy = !state.autoDeploy;
+  } else if (act === 'toggle-insp') {
+    state.inspOpen = !state.inspOpen;
+  } else if (act === 'insp-tab') {
+    state.inspTab = el.dataset.itab;
+  } else if (act === 'open-snap') {
+    state.inspOpen = true;
+    state.inspTab = 'snap';
+  } else if (act === 'commit') {
+    settings.forEach(s => { if (isDirty(s)) { s.base = s.val; s.saved = true; } });
+  } else if (act === 'rollback-exec') {
+    settings[0].val = 5; settings[0].base = 5; settings[0].saved = false;
+    settings[2].val = false; settings[2].base = false; settings[2].saved = false;
+    state.inspTab = 'patch';
+  } else if (act === 'goto-schema') {
+    state.tab = 'special';
+    state.sub = 'schema';
+  }
+  renderPage();
+});
+
+document.addEventListener('input', e => {
+  if (e.target.matches('[data-role="search"]')) {
+    state.query = e.target.value;
+    const pos = e.target.selectionStart;
+    renderPage();
+    const inp = document.querySelector('#hero-mount [data-role="search"]');
+    if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+  }
+});
+
+renderPage();
+</script>
+</body>
+</html>

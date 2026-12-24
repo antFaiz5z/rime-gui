@@ -1,0 +1,57 @@
+# 本地工作目录、编辑器及构建产物
+/work/
+.omx
+.codex/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+target/
+__pycache__/
+*.log
+*.swp
+*.tmp
+*.bak
+*~
+
+# 本机环境、凭据及签名文件
+.env
+.env.*
+!.env.example
+.cargo/credentials
+.cargo/credentials.toml
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+id_rsa
+id_ed25519
+
+# Rime 的本机配置、个人词库和编译产物
+/.rime/
+/Rime/
+/sync/
+/backup/
+/backups/
+/export/
+/exports/
+/*.zip
+/default.yaml
+installation.yaml
+user.yaml
+*.user.yaml
+*.custom.yaml
+*.dict.yaml
+custom_phrase.txt
+*.userdb*
+*.prism.bin
+*.table.bin
+*.reverse.bin
+*.rime-config.zip
+*.rime-backup.zip
+*.backup.zip
+
+# 只允许在专用目录提交经过检查的合成配置
+!/tests/fixtures/synthetic/**/*.custom.yaml
+!/tests/fixtures/synthetic/**/*.dict.yaml

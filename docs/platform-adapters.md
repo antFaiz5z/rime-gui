@@ -1,0 +1,125 @@
+# 平台适配、能力检测与部署契约
+
+核对日期：2026-12-24。本文提供上游事实和供主架构采用的适配契约建议；不是已经实现或完成三平台实测的说明。配置字段见 [平台字段目录](catalogs/frontend-settings.md)。关于页与已部署快捷键的呈现契约见[关于与常用快捷键](design/about.md)，配套 HTML v1.3。
+
+## 分工建议
+
+共享 Rust 管理层负责目标实例选择、配置数据模型、源补丁修改、任务队列、变更计划、备份/恢复、资源清单与归属、依赖关系、日志和冲突。Slint 仅消费配置元数据及任务状态，不能拼接 shell 命令或判断某个 DLL 是否可加载。平台 adapter 提供发现、配置载体读写、能力报告、部署触发与完成证据；引擎验证服务独立提供试编译。
+
+这是一份建议契约，不要求为每种动作包一层 CLI。Windows 可以执行官方工具，Linux 可以直接调用 D-Bus，macOS 可以执行目标 bundle 自带入口；统一的是管理层语义，不是命令形式。
+
+| 建议接口 | 输入/输出 | 必须表达的边界 |
+|---|---|---|
+| discover_targets | 返回所有前端实例，稳定 ID、可执行文件、用户/共享目录、版本及发现证据 | 目录存在不等于前端安装，更不等于当前正在使用 |
+| inspect_capabilities | 每项能力：available/unavailable/incompatible/unknown + 证据 + 版本/架构/目标 ID | 不把本 GUI 的引擎版本当目标前端版本 |
+| read_frontend_settings | YAML 有效值/覆盖来源，或 Fcitx 配置 API 结果 | 系统 UI 和 Rime 插件配置载体分开 |
+| plan_frontend_changes | 待写路径、旧值/新值、影响文件、冲突 | 检查外部修改；未知键必须保留 |
+| request_deploy | 目标 ID、事务 ID → 已提交/拒绝/不可自动执行 | 返回成功不等于完成编译 |
+| observe_deploy | 运行中/已验证成功/失败/超时/结果未知 + 证据 | 不允许仅等待固定秒数后显示成功 |
+| open_native_settings | 精确目标的原生设置入口或帮助 | 不复制未核对的系统控制项 |
+| open_upgrade_flow | 官方安装包/包管理器渠道与待升级能力 | 原生模块升级与资源安装不能混为一谈 |
+
+## 关于页的版本证据与快捷键读取
+
+“设置 → 关于”按当前管理目标显示组件清单。适配器向现有环境快照补充版本、项目链接、来源、证据状态与检测时间，不为关于页另建一套目标发现逻辑。
+
+| 对象 | 可采集的证据与显示规则 |
+| --- | --- |
+| Squirrel | 从精确选中的 bundle 元数据及受支持的诊断记录获取前端版本。bundle 版本与实际加载引擎版本分别显示 |
+| Weasel | 核对选中安装实例的可执行文件版本或受支持的诊断信息。注册表和文件只证明对应安装，仍要标明运行态是否确认 |
+| Fcitx5 / IBus | 分别记录输入法框架和 Rime 插件版本。包管理器记录注明安装来源；受发行版补丁影响时不据此推导精确上游提交 |
+| librime 与可选模块 | 记录目标运行时证据或可核验的目标包清单。模块可用但没有独立版本信息时，显示“已检测到，版本未知” |
+| 脚本、模型与安装工具 | 使用资源管理记录的来源版本、提交或摘要。与原生模块版本分列，Plum、rime-cli 和内置依赖注明各自归属 |
+
+版本无法确认时保留未知状态，不能从 GUI 自带库或上游最新版本补齐。没有扫描到文件也不足以一概判定未安装。证据细则沿用下文“原生模块检测与资源边界”。
+
+常用快捷键读取当前方案的已部署配置，结合默认/方案引用、条件和处理器能力解释。列表注明读取的是本级规则、合并后规则或已确认运行态。无法核对当前前端实际生效修订时显示“生效待确认”，无法读取时显示原因，不用内置常见值替代。方案切换快捷键、条件绑定和中西文切换键分别展示，左右修饰键保留原名。系统切换输入法快捷键仅在平台提供可靠读取能力时显示。
+
+关于页刷新只读。结果绑定目标和检测批次，目标切换或新批次开始后，旧回调不能覆盖当前视图。禁止刷新触发安装、配置写入或部署；无须联网查询最新版本。项目链接指向已知上游，实际安装来源另列，未知来源保留说明。
+
+## 路径发现与多实例
+
+| 平台/前端 | 上游/参考路径 | 发现与复核 |
+|---|---|---|
+| macOS / Squirrel | 常用用户目录 `~/Library/Rime`；bundle 自带 shared data | 扫描系统和用户 Input Methods 位置/已注册输入源；记录选中 bundle 及实际目录，允许用户定位自定义实例。不能只固定 `/Library/Input Methods/Squirrel.app` |
+| Windows / Weasel | `HKCU\\Software\\Rime\\Weasel` 下 `RimeUserDir`；安装根位置通过相应注册表信息；fallback `%APPDATA%\\Rime` | 对注册表路径、可执行文件、用户目录交叉验证；处理不同安装/架构；路径含空格使用参数数组。此处路径规则有 rime-cli 参考，发布前需对真实 Weasel 安装器/注册表视图测试 |
+| Linux / Fcitx5-rime | Fcitx `StandardPaths::PkgData/rime`；常见 `$XDG_DATA_HOME/fcitx5/rime`，默认 `~/.local/share/fcitx5/rime` | 用户进程环境、Flatpak 等容器可能改变路径。通过运行实例环境/配置 API 和目录标记核对，不从 GUI 自己的环境变量直接认定 |
+| Linux / IBus-Rime | 核对提交 `rime_main.c` 使用 `$HOME/.config/ibus/rime` | 当前上游这里硬编码 HOME 路径，并未使用 XDG_CONFIG_HOME。发行版可打补丁，保留手选与目录验证 |
+
+Fcitx 路径见 [rimeengine.cpp:287–303](https://github.com/fcitx/fcitx5-rime/blob/6ba1fa41f281b89f8b2e5596816af5bba6171c3c/src/rimeengine.cpp#L287)；IBus 见 [rime_main.c:23–27](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_main.c#L23)。Squirrel、Weasel 路径发现的补充实现参考：[rime-cli frontend.rs](https://github.com/lotem/rime-cli/blob/788eef56e1ba609a31cfa04947542f5ba086ac62/crates/rime-plum/src/frontend.rs)。该 CLI 对 IBus 的 XDG 路径推断与上述上游不一致，不能照搬。
+
+实例选择应位于全局上下文，不增设复杂的顶层 Tab。显示“前端 · 用户目录 · 版本”；多实例时不按第一个存在目录静默操作。若两个实例共用目录，编辑/安装事务按规范化目录加锁，部署明确影响目标，不能假设互相隔离。`installation.yaml` 可供发现参考，但不是独立可信的运行能力证明。
+
+## 部署的真实平台差异
+
+### Squirrel
+
+目标 bundle 的 `Contents/MacOS/Squirrel --reload` 发送 `SquirrelReloadNotification` 后返回；接收方执行停止/启动 Rime 并进行完整检查。退出成功只能标记“已请求部署”。通知回调有 start/success/failure，但目前核对接口未给 GUI 提供可靠跨进程事务完成确认；不能把桌面通知当结构化 IPC。
+
+证据：[Main.swift:37–41](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/Main.swift#L37)、[SquirrelApplicationDelegate.swift:81](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelApplicationDelegate.swift#L81)、[通知处理:269](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelApplicationDelegate.swift#L269)。当前源码还存在 `--build`，但其调用未传播 deploy 布尔结果，不作为已验证的强确认替代。
+
+### Weasel
+
+执行选中安装实例的 `WeaselDeployer.exe /deploy`。当前实现使用互斥锁，进入服务维护状态，执行 Rime 部署与 `weasel.yaml` 部署，再恢复服务。**该提交忽略两个部署调用的布尔返回值，最后可返回 0，因此进程 0 退出仍不是充分的编译成功证明。** 应结合本次日志、预期编译结果和有效值检查；证据不足时显示“部署已执行，结果待确认”。
+
+证据：[WeaselDeployer.cpp:136–137](https://github.com/rime/weasel/blob/e019e31f8b38b10c9a32f79285e07ea8eea6b7e5/WeaselDeployer/WeaselDeployer.cpp#L136)、[Configurator.cpp:150–189](https://github.com/rime/weasel/blob/e019e31f8b38b10c9a32f79285e07ea8eea6b7e5/WeaselDeployer/Configurator.cpp#L150)。新提交中的 `/dict ...` 子命令也必须检测安装版本，不能对历史安装默认提供。
+
+### Fcitx5-rime
+
+优先使用会话 D-Bus 专用配置动作：服务 `org.fcitx.Fcitx5`，对象 `/controller`，接口 `org.fcitx.Fcitx.Controller1.SetConfig`，配置路径 `fcitx://config/addon/rime/deploy`，空配置负载。维护者提供的 qdbus 示例如下（仅接口说明，尚未进行本项目 Linux 实机验证）：
+
+```text
+qdbus org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig fcitx://config/addon/rime/deploy ''
+```
+
+`sync` 使用对应 `/sync` 路径。原生 Rust D-Bus 调用需按实时 introspection 验证签名，不能把 qdbus 命令参数的字符串形式直接当 wire 类型。
+
+`fcitx5-remote -r` 的配置重读不能等同 Rime 重新部署；源码 `reloadConfig()` 只读取 `conf/rime.conf` 并更新插件配置，`setSubConfig("deploy")` 才触发部署。依据：[官方 D-Bus 文档](https://fcitx-im.org/wiki/DBus_Interface)、[维护者说明](https://github.com/fcitx/fcitx5-rime/issues/142#issuecomment-3348728640)、[rimeengine.cpp:357–368](https://github.com/fcitx/fcitx5-rime/blob/6ba1fa41f281b89f8b2e5596816af5bba6171c3c/src/rimeengine.cpp#L357)。D-Bus 调用返回同样只证明动作受理；部署通知在插件进程内，跨进程完成检测仍需实测协议或产物/日志证据。
+
+### IBus-Rime
+
+源码提供 IBus 菜单属性 `deploy`：停止 Rime、以 full_check 重启、刷新引擎。**尚未核对到稳定、面向外部管理 GUI 的部署 CLI 契约**；首版降级为明确提示通过 IBus-Rime 菜单部署。不能发明 `ibus-rime --deploy`，也不能把重启整个 IBus 守护进程当无副作用的部署方式。通过 IBus 输入上下文 `PropertyActivate` 自动化是否能可靠定位目标实例，应另行验证后再启用。
+
+证据：[rime_engine.c:565–584](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_engine.c#L565)。
+
+## 有效配置与完成判定
+
+建议管理层状态：`planned → staged → validated → committed → deploy_requested → verified`；另有 `failed / outcome_unknown / rollback_required`。保存成功、试编译成功、目标部署成功分开。
+
+试编译使用临时用户目录和对应共享资源；普通递归字典合并不能模拟 `__include`、`__patch`、列表操作。GUI 内置 librime 与目标前端引擎不一致时，试编译结论只能写“本工具引擎验证通过”，不能声称目标兼容。部署后的 `build/*.yaml` 用于有效值和预期输出核对，不作为源编辑文件。
+
+建议完成证据组合：本次任务日志时间范围、目标实例、预期产物变化、编译结果可解析、关键有效值相符、前端仍存活。文件 mtime 变化单独不足，因为其他任务也可能写文件；未变也不能直接判失败（可能没有内容变化）。适配层无可靠证据时保留“结果未知”，并允许查看日志/重试，不能伪造成功。
+
+恢复源文件后通常仍需重新部署才能恢复运行态。备份覆盖事务实际修改的全部文件；不能只备份 default.custom.yaml 和前端 custom 文件。外部同时修改时按哈希检测冲突，不用回滚覆盖用户新修改。
+
+## 原生模块检测与资源边界
+
+能力报告至少区分：目标前端版本、实际加载 librime 版本/架构、原生模块能力、资源是否存在、当前方案是否引用、运行态是否启用。Lua 模块、Octagram/Predict 模块、Lua 脚本、模型/词库是不同对象。
+
+librime C API 包含 `find_module` 与 `get_version`，见 [rime_api.h:424](https://github.com/rime/librime/blob/49c36d6d1b637962900ac0be4e9fc78b5c09ef33/src/rime_api.h#L424) 和 [483](https://github.com/rime/librime/blob/49c36d6d1b637962900ac0be4e9fc78b5c09ef33/src/rime_api.h#L483)。这些调用报告的是调用进程所加载的引擎；查询 GUI 自己链接的库不能推断 Squirrel/Weasel/Fcitx/IBus 进程。
+
+建议按证据强度检测：目标公开诊断接口或实际运行日志 → 精确安装包/构建清单对应能力 → 可验证的目标库隔离探针。探针需匹配架构、模块加载路径、traits 与 ABI，且在子进程/临时目录运行；它能证明目标库可提供能力，但仍不完全等于前端当前运行态。仅见文件/符号或版本名是弱证据，不能自动标“启用可用”；无法确认时为 unknown。
+
+| 检测结果 | 产品动作 |
+|---|---|
+| 目标模块已确认可用，资源已安装，尚未配置引用 | 启用（产生配置变更并部署） |
+| 模块已确认可用，但脚本/模型/词典缺失 | 安装资源，然后启用 |
+| 目标安装明确不含所需原生模块 | macOS 显示升级鼠须管；其他前端显示对应升级/包管理器操作 |
+| 目标能力或安装来源无法确认 | 查看检测结果/选择目标；不误报已支持，也不直接判定必须升级 |
+
+Squirrel 原生引擎不能以下载到用户 Rime 目录的方式任意替换。rime-cli 对 Squirrel 明确拒绝此自动操作，要求通过安装包更新；这与 app bundle 签名/分发方式相关。Windows 即使技术上可以替换 DLL，也需处理服务占用、架构、ABI、权限及恢复；Linux 应遵循发行版包管理器依赖，不向系统插件目录任意投放二进制。依据：[rime-cli get_rime.rs:165–223](https://github.com/lotem/rime-cli/blob/788eef56e1ba609a31cfa04947542f5ba086ac62/src/get_rime.rs#L165)。这是对现有工具行为的事实与产品边界建议，不承诺所有发行包都同样包含模块。
+
+## 权限、沙盒与分发
+
+- macOS：SCT 的 App Sandbox 是参考项目选择，不自动成为新 Rust + Slint 产品的既定约束。主架构需明确独立签名/公证分发还是沙盒发行。若沙盒化，目录访问授权、持久化访问、helper 签名和权限继承必须验证。Apple 明确要求 helper 的 sandbox/inherit 配置及签名；终端可以运行不代表 App 沙盒内可以运行。[Apple helper 文档](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app)
+- Windows：用户配置读写与安装目录/系统安装操作分离，按具体操作申请提升；不使整个 GUI 常驻管理员权限。真实安装器权限/注册表视图/签名验证需 Windows 验收。
+- Linux：用户配置、会话 D-Bus 和系统包安装分离；GUI 不假定拥有 root，不假定宿主 D-Bus 在 Flatpak/Snap 内可用。Wayland 的应用标识和候选窗 UI 提供者需要单列测试。
+- 通用：工具路径与参数由受控 adapter 构造，用户配置内容不能拼接成 shell 程序。资源包中的安装脚本不是普通数据；来源、执行范围及事务限制由资源管理层负责。
+
+## 未验证事项与验收基线
+
+本轮完成固定提交源码核对及字段清单，没有操作用户正在运行的输入法，没有三平台二进制联调。首次支持版本、发行版补丁、D-Bus 完成观察、IBus 外部部署接口、沙盒书签/辅助工具权限传递均保留待验证。
+
+关于页另行验收目标切换、版本未知、刷新失败、包版本与运行态版本不同、模块无独立版本、草稿按键未显示及生效待确认提示。
+
+每个平台最小验收：发现目标和版本 → 修改一个前端字段 → 保存源补丁 → 部署 → 检查有效值 → 恢复。补测：多实例共目录、只读目录、缺工具、前端未启动、部署失败/超时、外部并发修改、旧版字段缺失、原生模块存在但资源缺失、资源存在但模块缺失。验收证据应按前端版本/OS/架构记录，不能用 macOS 成功代表三平台支持。
