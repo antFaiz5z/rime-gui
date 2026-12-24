@@ -2,6 +2,7 @@ import { Button, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Glyph, WorkbenchButton } from "visual-controls.slint";
 import { SettingRowData, SettingsTree, InspectorContent, ListEditor, VisualChoice } from "config-components.slint";
+import { BackupPanel } from "backup-components.slint";
 
 export { SettingRowData }
 
@@ -158,6 +159,16 @@ export component WorkbenchWindow inherits Window {
     in property <string> task-status;
     in property <bool> deploy-enabled;
     in property <string> history-text;
+    in property <[string]> versions;
+    in property <int> selected-version: -1;
+    in property <string> version-summary;
+    in property <string> recovery-preview;
+    in property <string> recovery-status;
+    in property <bool> recovery-preview-open;
+    in property <bool> recovery-busy;
+    in property <bool> can-backup;
+    in property <bool> can-review-recovery;
+    in property <bool> can-confirm-recovery;
     in-out property <int> theme-preference;
     in-out property <string> list-value;
     in property <string> list-title;
@@ -175,6 +186,9 @@ export component WorkbenchWindow inherits Window {
     callback restore-inheritance(string);
     callback draft-undo();
     callback draft-redo();
+    callback recovery-action(string);
+    callback recovery-select(int);
+    callback recovery-confirm();
     callback retry();
     callback clear-selection();
     callback deploy(int);
@@ -231,7 +245,7 @@ export component WorkbenchWindow inherits Window {
         let closed = root.modal-kind;
         root.modal-kind = 0;
         if (closed == 1) { history-entry.focus(); }
-        if (closed == 2) { backup-entry.focus(); }
+        if (closed == 2) { root.recovery-action("close"); backup-entry.focus(); }
         if (closed == 3) { settings-entry.focus(); }
         if (closed == 4) { field-search.focus(); }
     }
@@ -482,7 +496,7 @@ export component WorkbenchWindow inherits Window {
                     backup-entry := NavEntry {
                         label: "备份"; icon: @image-url("icons/archive.svg");
                         active: root.modal-kind == 0; compact: root.short-rail; utility: true;
-                        clicked => { root.modal-kind = 2; backup-close.focus(); }
+                        clicked => { root.modal-kind = 2; root.recovery-action("open"); backup-pane.focus-entry(); }
                     }
                     settings-entry := NavEntry {
                         label: "设置"; icon: @image-url("icons/gear.svg");
@@ -742,7 +756,7 @@ export component WorkbenchWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(500px, root.width * 0.9);
-            height: root.modal-kind == 4 ? 328px : root.modal-kind == 1 ? 310px : 274px;
+            height: root.modal-kind == 4 ? 328px : root.modal-kind == 2 ? 390px : root.modal-kind == 1 ? 310px : 274px;
             border-radius: 10px;
             background: Theme.surface-raised;
             border-width: 1px; border-color: Theme.strong-border;
@@ -766,20 +780,26 @@ export component WorkbenchWindow inherits Window {
                     history-close := WorkbenchButton { label: "关闭"; clicked => { root.close-modal(); } }
                 }
             }
-            backup-pane := VerticalLayout {
+            backup-pane := BackupPanel {
                 visible: root.modal-kind == 2;
-                padding: 20px;
-                spacing: 10px;
-                Text { text: "配置备份"; color: Theme.text; font-size: 18px; font-weight: 600; }
-                Text {
-                    text: "首次应用前会保留初始版本。导入、导出和版本回滚入口将在 M3 接入。";
-                    color: Theme.muted; font-size: 13px; wrap: word-wrap;
-                }
-                Rectangle { vertical-stretch: 1; }
-                HorizontalLayout {
-                    alignment: end;
-                    backup-close := WorkbenchButton { label: "关闭"; clicked => { root.close-modal(); } }
-                }
+                versions: root.versions;
+                selected-version: root.selected-version;
+                version-summary: root.version-summary;
+                preview-text: root.recovery-preview;
+                status-text: root.recovery-status;
+                busy: root.recovery-busy;
+                can-backup: root.can-backup;
+                can-restore: root.can-review-recovery;
+                can-confirm: root.can-confirm-recovery;
+                preview-open: root.recovery-preview-open;
+                has-drafts: root.draft-count > 0;
+                create-backup => { root.recovery-action("backup"); }
+                select-version(index) => { root.recovery-select(index); }
+                preview-restore => { root.recovery-action("review"); }
+                confirm-restore => { root.recovery-confirm(); }
+                cancel-preview => { root.recovery-action("cancel-review"); }
+                refresh => { root.recovery-action("refresh"); }
+                cancelled => { root.close-modal(); }
             }
             settings-pane := VerticalLayout {
                 visible: root.modal-kind == 3;

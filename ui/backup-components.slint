@@ -1,0 +1,131 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+// 版本、差异与执行资格由受管目标投影，界面只发出明确操作。
+export component BackupPanel inherits Rectangle {
+    in property <[string]> versions;
+    in property <int> selected-version: 0;
+    in property <string> version-summary;
+    in property <string> preview-text;
+    in property <string> status-text;
+    in property <bool> busy;
+    in property <bool> can-backup;
+    in property <bool> can-export;
+    in property <bool> can-import;
+    in property <bool> can-restore;
+    in property <bool> can-confirm;
+    in property <bool> preview-open;
+    in property <bool> has-drafts;
+    callback create-backup();
+    callback import-config();
+    callback export-config();
+    callback select-version(int);
+    callback preview-restore();
+    callback confirm-restore();
+    callback cancel-preview();
+    callback refresh();
+    callback cancelled();
+    public function focus-entry() { close-button.focus(); }
+    min-height: 350px;
+    background: Theme.surface-raised;
+    accessible-role: groupbox;
+    accessible-label: "配置备份";
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        HorizontalLayout {
+            Text {
+                text: "配置备份"; color: Theme.text;
+                font-size: 18px; font-weight: 600;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton {
+                label: "刷新版本"; show-icon: true; icon-only: true;
+                icon: @image-url("icons/refresh.svg"); active: !root.busy;
+                clicked => { root.refresh(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton {
+                label: "立即备份"; active: root.can-backup && !root.busy && !root.preview-open;
+                clicked => { root.create-backup(); }
+            }
+            WorkbenchButton {
+                label: "配置导入"; active: root.can-import && !root.busy && !root.preview-open;
+                clicked => { root.import-config(); }
+            }
+            WorkbenchButton {
+                label: "配置导出"; active: root.can-export && !root.busy;
+                clicked => { root.export-config(); }
+            }
+        }
+        Text { text: "版本管理与回滚"; font-size: 13px; font-weight: 600; color: Theme.text; }
+        HorizontalLayout {
+            spacing: 8px;
+            version-choice := VisualChoice {
+                model: root.versions; current-index: root.selected-version;
+                enabled: !root.busy && !root.preview-open && root.versions.length > 0;
+                unset: root.selected-version < 0;
+                unselected-value: root.versions.length == 0 ? "暂无备份版本" : "选择回滚版本";
+                accessible-label: "回滚版本，默认初始版本";
+                horizontal-stretch: 1;
+                selected(index) => { root.select-version(index); }
+            }
+            WorkbenchButton {
+                label: "预览差异";
+                active: root.can-restore && !root.busy && !root.preview-open;
+                clicked => { root.preview-restore(); }
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            min-height: 80px;
+            content-width: self.width;
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.version-summary;
+                    color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                }
+                if root.preview-open : Text {
+                    text: root.preview-text;
+                    font-family: Theme.mono; font-size: 12px;
+                    color: Theme.text; wrap: word-wrap;
+                }
+                if root.has-drafts : Text {
+                    text: "当前有未应用草稿。回滚前请先应用或撤销草稿，再刷新差异。";
+                    color: Theme.warning; font-size: 12px; wrap: word-wrap;
+                }
+                if root.status-text != "" : Text {
+                    text: root.status-text;
+                    color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                }
+            }
+        }
+        Text {
+            text: "备份与导出使用已保存配置。用户学习数据由词库页管理。";
+            color: Theme.muted; font-size: 12px; wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            close-button := WorkbenchButton {
+                label: root.preview-open ? "取消预览" : "关闭";
+                active: !root.busy;
+                clicked => {
+                    if root.preview-open { root.cancel-preview(); }
+                    else { root.cancelled(); }
+                }
+            }
+            if root.preview-open : WorkbenchButton {
+                label: "回滚并部署"; emphasized: true;
+                active: root.can-confirm && !root.busy && !root.has-drafts;
+                clicked => { root.confirm-restore(); }
+            }
+        }
+    }
+}

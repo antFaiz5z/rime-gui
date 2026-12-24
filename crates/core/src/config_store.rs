@@ -59,6 +59,24 @@ pub struct Snapshot {
     pub kind: String,
     pub files: BTreeMap<String, Option<Vec<u8>>>,
 }
+#[derive(Debug, PartialEq, Eq)]
+pub struct SnapshotVersion {
+    pub id: String,
+    pub kind: String,
+    pub file_count: usize,
+    pub initial: bool,
+}
+
+impl SnapshotVersion {
+    fn from_snapshot(snapshot: Snapshot, initial: bool) -> Self {
+        Self {
+            id: snapshot.id,
+            kind: snapshot.kind,
+            file_count: snapshot.files.len(),
+            initial,
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Change {
     pub file: String,
@@ -287,6 +305,11 @@ impl Store {
             return Err(StoreError::PendingRecovery);
         }
         let mut snapshot = self.read(names)?;
+        for (name, content) in &snapshot.files {
+            if read_optional(&self.root.join(name))? != *content {
+                return Err(StoreError::Conflict(name.clone()));
+            }
+        }
         snapshot.kind = kind.into();
         save(&self.state.join(format!("{}.json", snapshot.id)), &snapshot)?;
         Ok(snapshot)
@@ -313,6 +336,52 @@ impl Store {
         }
         Ok(Some(s))
     }
+    /// 核验并列出版本信息，仅在选定恢复版本时保留文件内容。
+    pub fn versions(&self) -> Result<Vec<SnapshotVersion>> {
+        if self.state.join("journal.json").exists() {
+            return Err(StoreError::PendingRecovery);
+        }
+        let initial = self.initial()?;
+        let mut versions = Vec::new();
+        for entry in fs::read_dir(&self.state)? {
+            let entry = entry?;
+            let filename = entry.file_name();
+            let Some(name) = filename.to_str() else {
+                continue;
+            };
+            let Some(id) = name.strip_suffix(".json") else {
+                continue;
+            };
+            if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit() || c == b'-') {
+                continue;
+            }
+            let snapshot = self.load_snapshot(id)?;
+            if let Some(initial) = initial.as_ref().filter(|initial| initial.id == id) {
+                if initial != &snapshot {
+                    return Err(StoreError::InvalidSnapshot);
+                }
+            } else {
+                versions.push(SnapshotVersion::from_snapshot(snapshot, false));
+            }
+        }
+        if let Some(initial) = initial {
+            if initial.id.is_empty() || !initial.id.bytes().all(|c| c.is_ascii_digit() || c == b'-')
+            {
+                return Err(StoreError::InvalidSnapshot);
+            }
+            versions.push(SnapshotVersion::from_snapshot(initial, true));
+        }
+        versions.sort_by_cached_key(|snapshot| {
+            let (time, process) = snapshot.id.split_once('-').unwrap_or(("", ""));
+            (
+                time.parse::<u128>().unwrap_or_default(),
+                process.parse::<u32>().unwrap_or_default(),
+            )
+        });
+        versions.reverse();
+        Ok(versions)
+    }
+
     pub fn last_expected(&self) -> Result<BTreeMap<String, Option<Vec<u8>>>> {
         if self.state.join("journal.json").exists() {
             return Err(StoreError::PendingRecovery);
@@ -489,6 +558,28 @@ mod tests {
             after: after.map(Vec::from),
         }
     }
+    #[test]
+    fn history_deduplicates_initial_and_reports_damaged_versions() {
+        let (_temp, store) = setup();
+        let names = vec!["a.custom.yaml".to_owned()];
+        assert!(store.versions().unwrap().is_empty());
+        let initial = store
+            .apply(&[change("a.custom.yaml", None, Some(b"patch: {}\n"))])
+            .unwrap();
+        let backup = store.snapshot(&names, "manual").unwrap();
+        fs::write(store.state.join("unrelated.json"), b"ignore").unwrap();
+        fs::write(store.state.join("temp.json.tmp"), b"ignore").unwrap();
+        let history = store.versions().unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0], SnapshotVersion::from_snapshot(backup, false));
+        assert_eq!(history[1], SnapshotVersion::from_snapshot(initial, true));
+        fs::write(store.state.join("123-1.json"), b"damaged").unwrap();
+        assert!(store.versions().is_err());
+        fs::remove_file(store.state.join("123-1.json")).unwrap();
+        fs::write(store.state.join("journal.json"), b"pending").unwrap();
+        assert!(matches!(store.versions(), Err(StoreError::PendingRecovery)));
+    }
+
     #[test]
     fn missing_baseline_and_original_bytes_are_preserved() {
         let (_t, s) = setup();

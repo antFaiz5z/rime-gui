@@ -3,6 +3,7 @@ pub mod config_engine;
 pub mod config_store;
 pub mod config_yaml;
 pub mod deployment;
+pub mod key_conflicts;
 pub mod migration;
 pub mod settings_catalog;
 

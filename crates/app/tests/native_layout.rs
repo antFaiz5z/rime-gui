@@ -210,6 +210,32 @@ fn check_modal_dismissal(window: &WorkbenchWindow) {
     println!("Click-away canceled all four dialogs without activating background controls");
 }
 
+fn check_recovery_preview(window: &WorkbenchWindow) {
+    let size = window.window().size();
+    let scale = window.window().scale_factor();
+    let height = size.height as f32 / scale;
+    let draft = window.get_preview_text();
+    click(window, 28.0, height - 116.0);
+    assert!(window.get_dialog_open());
+    window.invoke_recovery_action("backup".into());
+    assert_eq!(window.get_versions().row_count(), 1);
+    assert_eq!(window.get_selected_version(), -1, "初始版本尚未创建");
+    window.invoke_recovery_select(0);
+    window.invoke_recovery_action("review".into());
+    assert!(window.get_recovery_preview_open());
+    assert!(
+        window
+            .get_recovery_preview()
+            .contains("没有可恢复的文件差异")
+    );
+    assert!(!window.get_can_confirm_recovery());
+    click(window, 28.0, 65.0);
+    assert!(!window.get_dialog_open());
+    assert!(!window.get_recovery_preview_open());
+    assert_eq!(window.get_preview_text(), draft);
+    println!("Native saved-config backup and click-away recovery preview passed");
+}
+
 fn main() {
     let Some(directory) = std::env::var_os("M2_LAYOUT_EVIDENCE") else {
         println!("Native layout checks require M2_LAYOUT_EVIDENCE and an active desktop session");
@@ -264,6 +290,7 @@ fn main() {
                 check_modal_dismissal(&window);
                 check_workbench_controls(&window);
                 check_catalog_navigation(&window);
+                check_recovery_preview(&window);
                 window.invoke_deploy(0);
                 assert!(!window.get_deploy_enabled());
                 assert!(window.get_task_status().contains("正在校验"));

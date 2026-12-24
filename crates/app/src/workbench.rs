@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 mod catalog;
+mod recovery;
 
 use rime_gui_core::{
     TargetState,
@@ -24,6 +25,7 @@ pub struct Workbench {
     pub directory: Option<PathBuf>,
     sample: Option<Sample>,
     busy: bool,
+    recovery: recovery::Dialog,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
 
@@ -38,6 +40,7 @@ struct Sample {
     edits: DraftEdits,
     undo: Vec<DraftEdits>,
     redo: Vec<DraftEdits>,
+    recovery_blocked: bool,
 }
 const NAMES: [&str; 2] = ["default.custom.yaml", "synthetic.custom.yaml"];
 fn names() -> Vec<String> {
@@ -74,6 +77,7 @@ impl Workbench {
                 edits: BTreeMap::new(),
                 undo: Vec::new(),
                 redo: Vec::new(),
+                recovery_blocked: false,
                 sources: BTreeMap::from([(
                     "synthetic.schema.yaml".into(),
                     "schema:\n  schema_id: synthetic\n  name: Workbench\nmenu:\n  page_size: 5\n"
@@ -101,6 +105,7 @@ impl Workbench {
             directory,
             sample,
             busy: false,
+            recovery: recovery::Dialog::default(),
         })
     }
     pub fn sample_mode(&self) -> bool {
@@ -194,6 +199,9 @@ impl Workbench {
             self.status = "请先选择并验证管理目标".into();
             return;
         };
+        if sample.recovery_blocked {
+            return;
+        }
         let Some(base) = sample.baseline.as_ref() else {
             self.status = "请重新读取隔离配置后编辑".into();
             return;
@@ -228,6 +236,9 @@ impl Workbench {
         let Some(sample) = self.sample.as_mut() else {
             return;
         };
+        if sample.recovery_blocked {
+            return;
+        }
         let next = if redo {
             sample.redo.last()
         } else {
@@ -271,22 +282,11 @@ impl Workbench {
             self.status = "请先选择并验证管理目标".into();
             return;
         };
-        let Some(binary) = std::env::var_os("RIME_GUI_TEST_DEPLOYER") else {
-            self.status = "隔离试编译工具未配置".into();
+        if sample.recovery_blocked {
             return;
-        };
-        let Ok(version) = std::env::var("RIME_GUI_TEST_ENGINE_VERSION") else {
-            self.status = "隔离试编译引擎版本待确认".into();
-            return;
-        };
-        let identity = EngineIdentity {
-            version,
-            modules: Vec::new(),
-        };
+        }
         let result = (|| -> Result<(), String> {
-            let compiler =
-                EngineCompiler::new(binary.into(), identity.clone(), Duration::from_secs(5))
-                    .map_err(|e| e.to_string())?;
+            let (compiler, identity) = sample_compiler()?;
             if action != 2 {
                 let plan = sample.plan.clone().ok_or("没有可用的配置计划")?;
                 let valid = plan
@@ -295,16 +295,8 @@ impl Workbench {
                 sample
                     .deployments
                     .apply(&sample.store, valid)
-                    .map_err(|e| e.to_string())?;
-                sample.edits.clear();
-                sample.undo.clear();
-                sample.redo.clear();
-                sample.plan = None;
-                sample.baseline = None;
-                let fresh = ChangePlan::capture(&sample.store, sample.target.clone(), &names())
-                    .map_err(|error| format!("配置已保存，重新读取失败：{error}"))?;
-                sample.baseline = Some(fresh.clone());
-                sample.plan = Some(fresh);
+                    .map_err(|error| sample.recover_failed_write(error.to_string()))?;
+                sample.recapture_saved()?;
             }
             if action != 1 {
                 struct Accepted;
@@ -332,9 +324,88 @@ impl Workbench {
         };
         self.history.push(self.status.clone());
     }
+
+    fn restore(&mut self, review: recovery::Review) {
+        let Some(sample) = self.sample.as_mut() else {
+            return;
+        };
+        let token = review.maintenance;
+        let result = (|| -> Result<(), String> {
+            let plan = review.plan.ok_or("当前版本无法恢复")?;
+            let (compiler, identity) = sample_compiler()?;
+            let valid = plan
+                .try_compile(&compiler, &identity, &sample.sources)
+                .map_err(|error| error.to_string())?;
+            sample
+                .deployments
+                .apply_maintenance(&token, &sample.store, valid)
+                .map_err(|error| sample.recover_failed_write(error.to_string()))?;
+            Ok(())
+        })();
+        self.status = match result {
+            Ok(()) => {
+                struct Unknown;
+                impl DeploymentAdapter for Unknown {
+                    fn request(&mut self, _: &DeploymentTicket) -> DeploymentResult {
+                        DeploymentResult::Unknown
+                    }
+                }
+                let deployment =
+                    sample
+                        .deployments
+                        .finish_maintenance(&sample.store, token, true, &mut Unknown);
+                match (sample.recapture_saved(), deployment) {
+                    (Ok(()), Ok(_)) => "隔离配置已回滚 · 模拟部署生效未知".into(),
+                    (Ok(()), Err(error)) => format!("隔离配置已回滚，部署请求失败：{error}"),
+                    (Err(error), _) => error,
+                }
+            }
+            Err(error) => match sample.deployments.cancel_maintenance(token) {
+                Ok(()) => error,
+                Err(cancel) => format!("{error} · 维护暂停需处理：{cancel}"),
+            },
+        };
+        self.history.push(self.status.clone());
+    }
+}
+
+fn sample_compiler() -> Result<(EngineCompiler, EngineIdentity), String> {
+    let binary = std::env::var_os("RIME_GUI_TEST_DEPLOYER").ok_or("隔离试编译工具未配置")?;
+    let version =
+        std::env::var("RIME_GUI_TEST_ENGINE_VERSION").map_err(|_| "隔离试编译引擎版本待确认")?;
+    let identity = EngineIdentity {
+        version,
+        modules: Vec::new(),
+    };
+    let compiler = EngineCompiler::new(binary.into(), identity.clone(), Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
+    Ok((compiler, identity))
 }
 
 impl Sample {
+    fn recover_failed_write(&mut self, error: String) -> String {
+        match self.store.recover() {
+            Ok(()) => error,
+            Err(recovery) => {
+                self.recovery_blocked = true;
+                format!("{error} · 配置事务待恢复：{recovery}")
+            }
+        }
+    }
+
+    fn recapture_saved(&mut self) -> Result<(), String> {
+        self.edits.clear();
+        self.undo.clear();
+        self.redo.clear();
+        self.plan = None;
+        self.baseline = None;
+        let fresh = ChangePlan::capture(&self.store, self.target.clone(), &names())
+            .map_err(|error| format!("配置已保存，重新读取失败：{error}"))?;
+        self.baseline = Some(fresh.clone());
+        self.plan = Some(fresh);
+        Ok(())
+    }
+
     fn install_drafts(&mut self, edits: DraftEdits) -> Result<DraftEdits, String> {
         let mut plan = self.baseline.clone().ok_or("需要重新读取当前配置")?;
         for ((scope, path), action) in &edits {
@@ -413,16 +484,17 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             || state
                 .sample
                 .as_ref()
-                .is_some_and(|sample| sample.plan.is_none()),
+                .is_some_and(|sample| sample.plan.is_none() || sample.recovery_blocked),
     );
     window.set_draft_count(state.draft_count());
     window.set_preview_text(state.preview().into());
     window.set_task_status(state.status.as_str().into());
     window.set_history_text(state.history.join("\n").into());
+    render_recovery(window, state);
     let can_apply = state
         .sample
         .as_ref()
-        .is_some_and(|sample| sample.plan.is_some());
+        .is_some_and(|sample| sample.plan.is_some() && !sample.recovery_blocked);
     window.set_deploy_enabled(can_apply);
     window.set_can_undo(
         state
@@ -459,6 +531,63 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         true
     });
     window.set_rows(Rc::new(VecModel::from(rows)).into());
+}
+
+fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
+    let dialog = &state.recovery;
+    let versions = dialog
+        .versions
+        .iter()
+        .map(|version| {
+            if version.initial {
+                "初始版本".into()
+            } else {
+                let kind = if version.kind == "manual" {
+                    "手动备份"
+                } else {
+                    "变更前备份"
+                };
+                format!("{kind} · {}", version.id).into()
+            }
+        })
+        .collect::<Vec<slint::SharedString>>();
+    let selected = dialog
+        .selection
+        .and_then(|index| dialog.versions.get(index));
+    window.set_versions(Rc::new(VecModel::from(versions)).into());
+    window.set_selected_version(dialog.selection.map_or(-1, |index| index as i32));
+    window.set_version_summary(
+        selected
+            .map_or_else(
+                || "首次应用前将固定初始版本。".into(),
+                |version| format!("版本 {} · {} 个受管文件", version.id, version.file_count),
+            )
+            .into(),
+    );
+    window.set_recovery_status(dialog.status.as_str().into());
+    window.set_recovery_preview_open(dialog.review.is_some());
+    window.set_recovery_preview(
+        dialog
+            .review
+            .as_ref()
+            .map_or("", |review| &review.text)
+            .into(),
+    );
+    window.set_recovery_busy(state.busy);
+    let available = state
+        .sample
+        .as_ref()
+        .is_some_and(|sample| !sample.recovery_blocked);
+    window.set_can_backup(available);
+    window.set_can_review_recovery(available && selected.is_some());
+    window.set_can_confirm_recovery(
+        available
+            && state.draft_count() == 0
+            && dialog
+                .review
+                .as_ref()
+                .is_some_and(|review| review.plan.is_some()),
+    );
 }
 
 fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
@@ -577,6 +706,9 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
             row.status = "只读 · 需重读".into();
             continue;
         };
+        if sample.recovery_blocked {
+            row.editable = false;
+        }
         let setting = catalog::metadata(&row.id);
         let scope = state.write_scope(
             &row.path,
@@ -720,6 +852,63 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         }
     });
     handler!(
+        on_recovery_action,
+        |s: &mut Workbench, action: slint::SharedString| {
+            let Some(sample) = s.sample.as_mut() else {
+                return;
+            };
+            let dialog = &mut s.recovery;
+            let result = match action.as_str() {
+                "open" | "refresh" => dialog.refresh(sample).map(|_| String::new()),
+                "close" | "cancel-review" => dialog.close_review(sample).map(|_| String::new()),
+                "backup" | "review" if sample.recovery_blocked => Err("请先恢复配置事务".into()),
+                "backup" => recovery::backup(sample)
+                    .and_then(|version| dialog.refresh(sample).map(|_| version))
+                    .map(|version| format!("已备份已保存配置 · {}", version.id)),
+                "review" => dialog.review(sample).map(|_| String::new()),
+                _ => return,
+            };
+            dialog.status = result.unwrap_or_else(|error| error);
+        }
+    );
+    handler!(on_recovery_select, |s: &mut Workbench, index: i32| {
+        if let Some(sample) = s.sample.as_mut() {
+            let dialog = &mut s.recovery;
+            let selection = usize::try_from(index)
+                .ok()
+                .filter(|index| *index < dialog.versions.len());
+            match dialog.close_review(sample) {
+                Ok(()) => {
+                    dialog.selection = selection;
+                    dialog.status.clear();
+                }
+                Err(error) => dialog.status = error,
+            }
+        }
+    });
+    window.on_recovery_confirm({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move || {
+            let review = {
+                let mut state = shared.borrow_mut();
+                if state.busy
+                    || state.draft_count() > 0
+                    || state.sample.is_none()
+                    || !state
+                        .recovery
+                        .review
+                        .as_ref()
+                        .is_some_and(|review| review.plan.is_some())
+                {
+                    return;
+                }
+                state.recovery.review.take().unwrap()
+            };
+            start_job(&weak, &shared, move |job| job.restore(review));
+        }
+    });
+    handler!(
         on_restore_inheritance,
         |s: &mut Workbench, id: slint::SharedString| {
             s.restore_inheritance(&id);
@@ -751,51 +940,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_deploy(move |action| {
-            let mut state = shared.borrow_mut();
-            if state.busy {
-                return;
-            }
-            let Some(sample) = state.sample.take() else {
-                state.deploy(action);
-                if let Some(window) = weak.upgrade() {
-                    render(&window, &state);
-                }
-                return;
-            };
-            state.busy = true;
-            state.status = "正在校验隔离配置…".into();
-            if let Some(window) = weak.upgrade() {
-                window.set_task_status(state.status.as_str().into());
-                window.set_deploy_enabled(false);
-                let rows = window.get_rows();
-                let mut frozen = Vec::new();
-                use slint::Model;
-                for mut row in rows.iter() {
-                    row.editable = false;
-                    frozen.push(row);
-                }
-                window.set_rows(Rc::new(VecModel::from(frozen)).into());
-            }
-            let (sender, receiver) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let mut job = Workbench {
-                    page: 3,
-                    section: 0,
-                    query: String::new(),
-                    scope_filter: None,
-                    candidate_scope: Scope::Schema,
-                    collapsed: Default::default(),
-                    list_example: Vec::new(),
-                    status: String::new(),
-                    history: Vec::new(),
-                    directory: None,
-                    sample: Some(sample),
-                    busy: false,
-                };
-                job.deploy(action);
-                let _ = sender.send(job);
-            });
-            poll_job(receiver, weak.clone(), shared.clone());
+            start_job(&weak, &shared, move |job| job.deploy(action));
         });
     }
     handler!(
@@ -910,16 +1055,20 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let shared = state.clone();
         window.on_retry(move || {
             let mut state = shared.borrow_mut();
-            if let Some(sample) = state.sample.as_mut()
-                && sample.plan.is_none()
-            {
-                match ChangePlan::capture(&sample.store, sample.target.clone(), &names()) {
-                    Ok(fresh) => {
-                        sample.baseline = Some(fresh.clone());
-                        sample.plan = Some(fresh);
-                        state.status = "已重新读取隔离配置".into();
-                    }
-                    Err(error) => state.status = error.to_string(),
+            if let Some(sample) = state.sample.as_mut() {
+                if sample.recovery_blocked {
+                    state.status = match sample.store.recover() {
+                        Ok(()) => {
+                            sample.recovery_blocked = false;
+                            "已恢复隔离配置事务".into()
+                        }
+                        Err(error) => format!("配置事务待恢复：{error}"),
+                    };
+                } else if sample.plan.is_none() {
+                    state.status = match sample.recapture_saved() {
+                        Ok(()) => "已重新读取隔离配置".into(),
+                        Err(error) => error,
+                    };
                 }
             }
             if let Some(w) = weak.upgrade() {
@@ -927,6 +1076,43 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
             }
         });
     }
+}
+
+fn start_job(
+    weak: &slint::Weak<WorkbenchWindow>,
+    shared: &Rc<RefCell<Workbench>>,
+    run: impl FnOnce(&mut Workbench) + Send + 'static,
+) {
+    let mut state = shared.borrow_mut();
+    if state.busy {
+        return;
+    }
+    let Some(sample) = state.sample.take() else {
+        return;
+    };
+    state.busy = true;
+    state.status = "正在校验隔离配置…".into();
+    if let Some(window) = weak.upgrade() {
+        window.set_task_status(state.status.as_str().into());
+        window.set_deploy_enabled(false);
+        render_recovery(&window, &state);
+        let rows = window.get_rows();
+        let mut frozen = Vec::new();
+        use slint::Model;
+        for mut row in rows.iter() {
+            row.editable = false;
+            frozen.push(row);
+        }
+        window.set_rows(Rc::new(VecModel::from(frozen)).into());
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut job = Workbench::new(None, false).expect("未选择目标时无需读取文件");
+        job.sample = Some(sample);
+        run(&mut job);
+        let _ = sender.send(job);
+    });
+    poll_job(receiver, weak.clone(), shared.clone());
 }
 
 fn poll_job(
@@ -942,6 +1128,20 @@ fn poll_job(
                 current.busy = false;
                 current.status = job.status;
                 current.history.extend(job.history);
+                let Workbench {
+                    sample,
+                    recovery,
+                    status,
+                    ..
+                } = &mut *current;
+                if let Some(sample) = sample
+                    && recovery.review.is_none()
+                {
+                    recovery.status = recovery
+                        .refresh(sample)
+                        .err()
+                        .unwrap_or_else(|| status.clone());
+                }
                 if let Some(window) = window.upgrade() {
                     render(&window, &current);
                 }
@@ -1037,6 +1237,79 @@ mod tests {
         assert_eq!(state.draft_count(), 2);
         assert!(state.preview().contains("page_size"));
         state.transfer_history(true);
+        assert_eq!(state.draft_count(), 1);
+    }
+
+    #[test]
+    fn recovery_previews_initial_and_history_then_preserves_learning_data() {
+        if std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_none() {
+            return;
+        }
+        let mut state = Workbench::new(None, true).unwrap();
+        state.edit("menu/page_size", ConfigValue::Integer(7));
+        let sample = state.sample.as_ref().unwrap();
+        let manual = recovery::backup(sample).unwrap();
+        assert!(manual.files[NAMES[1]].is_none(), "手动备份不包含草稿");
+        let learning = sample.store.root().join("synthetic.userdb");
+        std::fs::write(&learning, b"synthetic learning data").unwrap();
+
+        state.deploy(1);
+        assert_eq!(state.status, "隔离配置已保存");
+        let sample = state.sample.as_mut().unwrap();
+        state.recovery.refresh(sample).unwrap();
+        let initial = state.recovery.selection.unwrap();
+        assert!(state.recovery.versions[initial].initial);
+        state.recovery.selection = state
+            .recovery
+            .versions
+            .iter()
+            .position(|version| version.id == manual.id);
+        state.recovery.review(sample).unwrap();
+        assert!(
+            state
+                .recovery
+                .review
+                .as_ref()
+                .unwrap()
+                .text
+                .contains("page_size\": 7")
+        );
+        state.recovery.close_review(sample).unwrap();
+        let before_restore = std::fs::read(sample.store.root().join(NAMES[1])).unwrap();
+
+        state.recovery.selection = Some(initial);
+        state.recovery.review(sample).unwrap();
+        let review = state.recovery.review.take().unwrap();
+        assert_eq!(
+            std::fs::read(sample.store.root().join(NAMES[1])).unwrap(),
+            before_restore
+        );
+        state.restore(review);
+        assert_eq!(state.status, "隔离配置已回滚 · 模拟部署生效未知");
+        let sample = state.sample.as_ref().unwrap();
+        assert!(!sample.store.root().join(NAMES[1]).exists());
+        assert_eq!(std::fs::read(learning).unwrap(), b"synthetic learning data");
+        let previous = sample.store.versions().unwrap().remove(0);
+        let saved = sample.store.load_snapshot(&previous.id).unwrap();
+        assert_eq!(saved.files[NAMES[1]].as_ref(), Some(&before_restore));
+    }
+
+    #[test]
+    fn unreadable_maintenance_journal_blocks_further_draft_changes() {
+        let mut state = Workbench::new(None, true).unwrap();
+        state.edit("menu/page_size", ConfigValue::Integer(7));
+        let preview = state.preview();
+        let sample = state.sample.as_mut().unwrap();
+        std::fs::write(
+            sample._fixture.path().join("state/journal.json"),
+            b"damaged",
+        )
+        .unwrap();
+        let failure = sample.recover_failed_write("配置写入失败".into());
+        assert!(failure.contains("配置事务待恢复"));
+        state.edit("menu/page_size", ConfigValue::Integer(8));
+        state.transfer_history(false);
+        assert_eq!(state.preview(), preview);
         assert_eq!(state.draft_count(), 1);
     }
 
