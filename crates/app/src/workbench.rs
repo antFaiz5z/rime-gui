@@ -10,7 +10,9 @@ use std::{
 
 mod about;
 mod automatic;
+mod bindings;
 mod catalog;
+mod guided;
 mod recovery;
 
 use rime_gui_core::{
@@ -38,6 +40,7 @@ pub struct Workbench {
     sample: Option<Sample>,
     busy: bool,
     recovery: recovery::Dialog,
+    guided: guided::Editors,
     automatic: automatic::Automatic,
     active_auto: Option<Arc<AtomicBool>>,
     flight: Option<InFlightDraft>,
@@ -102,11 +105,7 @@ impl Workbench {
                 draft: Draft::new(plan),
                 deployments: DeploymentBook::default(),
                 recovery_blocked: false,
-                sources: BTreeMap::from([(
-                    "synthetic.schema.yaml".into(),
-                    "schema:\n  schema_id: synthetic\n  name: Workbench\nmenu:\n  page_size: 5\n"
-                        .into(),
-                )]),
+                sources: guided::sample_sources(),
             })
         } else {
             None
@@ -130,6 +129,7 @@ impl Workbench {
             sample,
             busy: false,
             recovery: recovery::Dialog::default(),
+            guided: guided::Editors::default(),
             automatic: automatic::Automatic::default(),
             active_auto: None,
             flight: None,
@@ -175,6 +175,7 @@ impl Workbench {
         self.sample = None;
         self.automatic.set_enabled(false, false);
         self.recovery = recovery::Dialog::default();
+        self.guided = guided::Editors::default();
         self.status = "尚无可管理的输入法".into();
     }
     pub fn state(&self) -> TargetState {
@@ -257,42 +258,49 @@ impl Workbench {
     }
 
     fn edit_scoped(&mut self, scope: Scope, field: &Field, action: PatchEdit) {
+        if let Err(error) = self.install_edits([(scope, field.clone(), action)]) {
+            self.status = error;
+        }
+    }
+
+    fn install_edits(
+        &mut self,
+        changes: impl IntoIterator<Item = (Scope, Field, PatchEdit)>,
+    ) -> Result<(), String> {
         use rime_gui_core::config::ValueSource;
         let Some(draft) = self.draft_for_edit() else {
-            if self.sample.is_some() {
-                return;
+            return Err(if self.sample.is_some() {
+                "请先恢复配置事务"
+            } else {
+                "请先选择并验证管理目标"
             }
-            self.status = "请先选择并验证管理目标".into();
-            return;
+            .into());
         };
         let Some(base) = draft.baseline.as_ref() else {
-            self.status = "请重新读取隔离配置后编辑".into();
-            return;
-        };
-        let key = (scope, field.path.clone());
-        let baseline = base.inspect(scope, field, None).source;
-        let unchanged = match (&baseline, &action) {
-            (ValueSource::Explicit { value, .. }, PatchEdit::Set(new)) => value == new,
-            (ValueSource::Inherited { .. } | ValueSource::Unset, PatchEdit::Inherit) => true,
-            _ => false,
+            return Err("请重新读取隔离配置后编辑".into());
         };
         let mut edits = draft.edits.clone();
-        if unchanged {
-            edits.remove(&key);
-        } else {
-            edits.insert(key, action);
-        }
-        if edits == draft.edits {
-            return;
-        }
-        match draft.install(edits) {
-            Ok(previous) => {
-                draft.undo.push(previous);
-                draft.redo.clear();
-                self.changed_draft();
+        for (scope, field, action) in changes {
+            let key = (scope, field.path.clone());
+            let baseline = base.inspect(scope, &field, None).source;
+            let unchanged = match (&baseline, &action) {
+                (ValueSource::Explicit { value, .. }, PatchEdit::Set(new)) => value == new,
+                (ValueSource::Inherited { .. } | ValueSource::Unset, PatchEdit::Inherit) => true,
+                _ => false,
+            };
+            if unchanged {
+                edits.remove(&key);
+            } else {
+                edits.insert(key, action);
             }
-            Err(error) => self.status = error,
         }
+        if edits != draft.edits {
+            let previous = draft.install(edits)?;
+            draft.undo.push(previous);
+            draft.redo.clear();
+            self.changed_draft();
+        }
+        Ok(())
     }
 
     fn transfer_history(&mut self, redo: bool) {
@@ -852,6 +860,52 @@ fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
             "缺依赖",
             false,
         ),
+        row("guided", "规则与依赖", "schema", "group", "", "", false),
+        row(
+            "engine-121",
+            "按键绑定与冲突",
+            "key_binder/bindings",
+            "list",
+            "编辑规则",
+            "方案",
+            enabled && !state.busy,
+        ),
+        row(
+            "guide/opencc",
+            "繁简与区域转换",
+            "engine/filters",
+            "list",
+            "配置转换",
+            "方案",
+            enabled && !state.busy,
+        ),
+        row(
+            "guide/dictionary",
+            "词典加载与用户学习",
+            "translator",
+            "list",
+            "配置词典",
+            "方案",
+            enabled && !state.busy,
+        ),
+        row(
+            "engine-042",
+            "拼写规则",
+            "speller/algebra",
+            "list",
+            "编辑规则",
+            "方案",
+            enabled && !state.busy,
+        ),
+        row(
+            "guide/menu",
+            "候选选择键和标签",
+            "menu",
+            "list",
+            "预览候选位置",
+            "方案",
+            enabled && !state.busy,
+        ),
     ];
     if let Some(example) = rows.iter_mut().find(|row| row.id == "engine/filters") {
         example.value = format!("{} 条规则", state.list_example.len()).into();
@@ -864,8 +918,8 @@ fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
     .into();
     if state.section > 0 {
         let groups = match state.section {
-            1 => &["menu"][..],
-            2 => &["menu", "appearance"],
+            1 => &["menu", "guided"][..],
+            2 => &["menu", "appearance", "guided"],
             3 => &["appearance"],
             _ => &[],
         };
@@ -1005,6 +1059,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         _ => 0,
     });
     render(window, &state.borrow());
+    guided::bind(window, &state);
     window.on_about_project_url(|id| about::project_url(id).unwrap_or_default().into());
     window.on_about_refresh({
         let weak = window.as_weak();

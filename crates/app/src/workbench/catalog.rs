@@ -91,8 +91,14 @@ pub(super) fn rows(state: &Workbench) -> Vec<SettingRowData> {
 
 fn setting_row(state: &Workbench, setting: &SettingMetadata) -> SettingRowData {
     let writable = writable_scope(setting);
-    let editable = state.sample_mode() && writable.is_some();
-    let kind = if !editable {
+    let guided = matches!(
+        setting.id.as_str(),
+        "engine-004" | "engine-042" | "engine-097" | "engine-121"
+    );
+    let editable = state.sample_mode() && (writable.is_some() || (guided && !state.busy));
+    let kind = if guided && editable {
+        "list"
+    } else if !editable {
         "readonly"
     } else if !Catalog::bundled().options(&setting.id).is_empty() {
         "enum"
@@ -103,17 +109,27 @@ fn setting_row(state: &Workbench, setting: &SettingMetadata) -> SettingRowData {
             _ => "text",
         }
     };
-    let reason = match setting.write_access(FRONTEND) {
-        WriteAccess::ReadOnly(reason) => reason,
-        WriteAccess::Scalar(_) if !editable => "样本未验证此组件的写入资格",
-        _ => "",
+    let reason = if guided && editable {
+        ""
+    } else {
+        match setting.write_access(FRONTEND) {
+            WriteAccess::ReadOnly(reason) => reason,
+            WriteAccess::Scalar(_) if !editable => "样本未验证此组件的写入资格",
+            _ => "",
+        }
     };
     let mut entry = row(
         &setting.id,
         &setting.label,
         &setting.path,
         kind,
-        if editable { "" } else { "未确认" },
+        if guided && editable {
+            "打开表单"
+        } else if editable {
+            ""
+        } else {
+            "未确认"
+        },
         if editable { "未设置" } else { "只读" },
         editable,
     );

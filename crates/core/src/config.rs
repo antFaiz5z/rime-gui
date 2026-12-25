@@ -645,9 +645,16 @@ mod tests {
         }
         let mut adapter = Accepted::default();
         let expected = validated.preview().compiled_yaml.clone();
+        let previewed = validated.changes().next().unwrap().after.unwrap();
+        let manual_baseline = store.snapshot(&names, "manual").unwrap();
+        assert_eq!(
+            manual_baseline.files[lookup_file].as_deref(),
+            Some(existing.as_slice())
+        );
         let mut deployments = DeploymentBook::default();
         deployments.apply(&store, validated).unwrap();
         let saved = fs::read(root.join(lookup_file)).unwrap();
+        assert_eq!(saved, previewed);
         assert_eq!(
             saved,
             b"# one\npatch:\n  menu/page_size: 7 # five\n  style/custom: 'keep'\n"

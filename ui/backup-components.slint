@@ -1,6 +1,6 @@
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { WorkbenchButton } from "visual-controls.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
 import { VisualChoice } from "config-components.slint";
 
 // 版本、差异与执行资格由受管目标投影，界面只发出明确操作。
@@ -94,11 +94,11 @@ export component BackupPanel inherits Rectangle {
                 if !root.preview-open : VerticalLayout {
                     spacing: 4px;
                     Text { text: "配置包文件路径"; color: Theme.text; font-size: 12px; }
-                    LineEdit {
+                    VisualInput {
                         text <=> root.package-path;
                         enabled: !root.busy;
                         placeholder-text: "完整路径，以 .rime-config.json 结尾";
-                        accessible-label: "配置包完整路径";
+                        input-label: "配置包完整路径";
                     }
                     Text { text: "导出使用新文件名；导入先预览差异并保留本地冲突项。"; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                     VisualChoice {

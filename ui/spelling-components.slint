@@ -1,0 +1,84 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+export component SpellingPanel inherits Rectangle {
+    in property <[string]> rules;
+    in property <int> selected-rule: -1;
+    in property <bool> editable;
+    in property <bool> full-pinyin;
+    in property <bool> can-finish;
+    in property <string> status;
+    in property <string> sample-result;
+    in-out property <string> rule-text;
+    in-out property <string> sample-input;
+    callback select-rule(int);
+    callback update-rule(int, string);
+    callback move-rule(int, int);
+    callback add-rule(string);
+    callback remove-rule(int);
+    callback preset(int);
+    callback test-rule(int, string);
+    callback accepted();
+    callback cancelled();
+    public function focus-entry() { rule-input.focus(); }
+    min-height: 430px;
+    accessible-role: groupbox;
+    accessible-label: "拼写规则";
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        Text { text: "拼写规则"; color: Theme.text; font-size: 18px; font-weight: 600; }
+        VisualChoice {
+            model: root.rules;
+            current-index: root.selected-rule;
+            unset: root.selected-rule < 0;
+            unselected-value: "选择规则";
+            accessible-label: "按执行顺序选择拼写规则";
+            selected(index) => { root.select-rule(index); }
+        }
+        rule-input := VisualInput {
+            text <=> root.rule-text;
+            placeholder-text: "例如 derive/^n/l/";
+            input-label: "当前拼写运算";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton { label: "更新规则"; active: root.editable; clicked => { root.update-rule(root.selected-rule, root.rule-text); } }
+            WorkbenchButton { label: "新增"; clicked => { root.add-rule(root.rule-text); } }
+            WorkbenchButton { label: "移除"; active: root.selected-rule >= 0; clicked => { root.remove-rule(root.selected-rule); } }
+            WorkbenchButton { label: "上移"; active: root.selected-rule > 0; clicked => { root.move-rule(root.selected-rule, root.selected-rule - 1); } }
+            WorkbenchButton { label: "下移"; active: root.selected-rule >= 0 && root.selected-rule + 1 < root.rules.length; clicked => { root.move-rule(root.selected-rule, root.selected-rule + 1); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "全拼模糊音"; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+            WorkbenchButton { label: "n / l"; active: root.full-pinyin; clicked => { root.preset(0); } }
+            WorkbenchButton { label: "z / zh"; active: root.full-pinyin; clicked => { root.preset(1); } }
+            WorkbenchButton { label: "en / eng"; active: root.full-pinyin; clicked => { root.preset(2); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VisualInput { text <=> root.sample-input; placeholder-text: "输入样例"; input-label: "拼写样例"; horizontal-stretch: 1; }
+            WorkbenchButton { label: "验证当前规则"; active: root.selected-rule >= 0; clicked => { root.test-rule(root.selected-rule, root.sample-input); } }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 8px;
+                Text { text: root.sample-result; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+                Text { text: root.status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            }
+        }
+        Text { text: "样例显示单条规则的可核验结果。完整正则和实际拼写由兼容引擎验证。"; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton { label: "取消"; clicked => { root.cancelled(); } }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton { label: "完成"; emphasized: true; active: root.can-finish; clicked => { root.accepted(); } }
+        }
+    }
+}

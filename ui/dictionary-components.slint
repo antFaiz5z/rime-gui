@@ -1,0 +1,113 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+// 静态词典与学习库分别编辑，调用方根据目录和依赖图生成补丁预览。
+export component DictionaryPanel inherits Rectangle {
+    in-out property <string> instance-name: "translator";
+    in property <[string]> dictionaries;
+    in-out property <int> dictionary-index: -1;
+    in-out property <string> user-dict;
+    in-out property <bool> learning-enabled;
+    in property <string> preview-text;
+    in property <string> report-text;
+    in property <bool> can-apply;
+    callback preview(string, int, string, bool);
+    callback accepted();
+    callback cancelled();
+    callback invalidated();
+    changed instance-name => { root.invalidated(); }
+    changed dictionary-index => { root.invalidated(); }
+    changed user-dict => { root.invalidated(); }
+    changed learning-enabled => { root.invalidated(); }
+    public function focus-entry() { instance-input.focus(); }
+    min-height: 390px;
+    accessible-role: groupbox;
+    accessible-label: "词典加载与用户学习";
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        Text {
+            text: "词典加载与用户学习";
+            color: Theme.text; font-size: 18px; font-weight: 600;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "翻译器实例"; color: Theme.text; font-size: 12px; }
+                    instance-input := VisualInput {
+                        text <=> root.instance-name;
+                        input-label: "翻译器实例";
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "静态词典"; color: Theme.text; font-size: 12px; }
+                    VisualChoice {
+                        model: root.dictionaries;
+                        current-index: root.dictionary-index;
+                        unset: root.dictionary-index < 0;
+                        unselected-value: root.dictionaries.length > 0 ? "选择已安装词典" : "暂无已安装词典";
+                        enabled: root.dictionaries.length > 0;
+                        accessible-label: "静态词典";
+                        selected(index) => { root.dictionary-index = index; }
+                    }
+                    Text {
+                        text: "静态词典提供基础词条，切换后部署可能重建词典和拼写索引。";
+                        color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "用户学习"; color: Theme.text; font-size: 12px; }
+                    VisualChoice {
+                        model: ["关闭学习", "开启学习"];
+                        current-index: root.learning-enabled ? 1 : 0;
+                        accessible-label: "用户学习开关";
+                        selected(index) => { root.learning-enabled = index == 1; }
+                    }
+                    Text { text: "学习库名称"; color: Theme.text; font-size: 12px; }
+                    VisualInput {
+                        text <=> root.user-dict;
+                        placeholder-text: "留空使用引擎默认名称";
+                        input-label: "学习库名称";
+                    }
+                    Text {
+                        text: "关闭学习或切换引用会保留已有学习数据。词条交换在词库页操作。";
+                        color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                    }
+                }
+                if root.report-text != "" : Text {
+                    text: root.report-text;
+                    color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                }
+                if root.preview-text != "" : Text {
+                    text: root.preview-text;
+                    color: Theme.text; font-size: 12px; font-family: Theme.mono;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton { label: "取消"; clicked => { root.cancelled(); } }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton {
+                label: "预览修改";
+                clicked => {
+                    root.preview(root.instance-name, root.dictionary-index, root.user-dict, root.learning-enabled);
+                }
+            }
+            WorkbenchButton {
+                label: "完成"; emphasized: true; active: root.can-apply;
+                clicked => { root.accepted(); }
+            }
+        }
+    }
+}

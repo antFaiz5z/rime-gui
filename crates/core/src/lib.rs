@@ -1,11 +1,15 @@
+pub mod candidate_settings;
 pub mod config;
 pub mod config_engine;
 pub mod config_store;
 pub mod config_yaml;
 pub mod deployment;
+pub mod dictionary_settings;
 pub mod key_conflicts;
 pub mod migration;
+pub mod opencc;
 pub mod settings_catalog;
+pub mod spelling_rules;
 
 use std::{fs, path::Path};
 

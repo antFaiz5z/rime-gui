@@ -13,6 +13,39 @@ export component Glyph inherits Rectangle {
     }
 }
 
+export component VisualInput inherits Rectangle {
+    in-out property <string> text <=> editor.text;
+    in property <string> placeholder-text;
+    in property <string> input-label;
+    in property <bool> enabled: true;
+    callback edited();
+    callback accepted();
+    forward-focus: editor;
+    min-height: 27px;
+    min-width: 100px;
+    background: Theme.control-bg;
+    border-radius: Theme.radius;
+    border-width: editor.has-focus ? 2px : 1px;
+    border-color: editor.has-focus ? Theme.focus : Theme.strong-border;
+    opacity: root.enabled ? 1 : 0.48;
+    Text {
+        x: 8px; width: parent.width - 16px;
+        visible: root.text == "" && !editor.has-focus;
+        text: root.placeholder-text; color: Theme.subtle;
+        font-size: 12px; vertical-alignment: center; overflow: elide;
+    }
+    editor := TextInput {
+        x: 8px; width: parent.width - 16px;
+        enabled: root.enabled; single-line: true;
+        accessible-label: root.input-label;
+        color: Theme.text; font-size: 12px; vertical-alignment: center;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+}
+
 export component WorkbenchButton inherits Rectangle {
     in property <string> label;
     in property <image> icon;

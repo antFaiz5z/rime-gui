@@ -1,0 +1,103 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+export struct BindingRowData {
+    id: string,
+    key: string,
+    condition: string,
+    action: string,
+    argument: string,
+    editable: bool,
+}
+
+export struct BindingFindingData { title: string, row-id: string }
+
+export component BindingPanel inherits Rectangle {
+    in property <[BindingRowData]> rows;
+    in property <int> selected-row: -1;
+    in property <bool> editable;
+    in property <[BindingFindingData]> findings;
+    in property <string> status;
+    in property <bool> can-finish;
+    in-out property <string> key-text;
+    in-out property <int> condition-index;
+    in-out property <int> action-index;
+    in-out property <string> argument-text;
+    callback select(int);
+    callback update(int, string, int, int, string);
+    callback move-row(int, int);
+    callback add-row();
+    callback remove-row(int);
+    callback locate(string);
+    callback accepted();
+    callback cancelled();
+    public function focus-entry() { close.focus(); }
+    min-height: 430px;
+    accessible-role: groupbox;
+    accessible-label: "按键绑定与冲突";
+    VerticalLayout {
+        padding: 20px; spacing: 10px;
+        Text { text: "按键绑定与冲突"; color: Theme.text; font-size: 18px; font-weight: 600; }
+        ScrollView {
+            min-height: 90px; vertical-stretch: 1; content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 3px;
+                for row[index] in root.rows : WorkbenchButton {
+                    label: (index + 1) + ". " + row.key + " · " + row.condition + " · " + row.action + " " + row.argument;
+                    selected: root.selected-row == index;
+                    clicked => { root.select(index); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            WorkbenchButton { label: "新增"; clicked => { root.add-row(); } }
+            WorkbenchButton { label: "上移"; active: root.selected-row > 0; clicked => { root.move-row(root.selected-row, root.selected-row - 1); } }
+            WorkbenchButton { label: "下移"; active: root.selected-row >= 0 && root.selected-row + 1 < root.rows.length; clicked => { root.move-row(root.selected-row, root.selected-row + 1); } }
+            WorkbenchButton { label: "移除"; active: root.selected-row >= 0; clicked => { root.remove-row(root.selected-row); } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VisualInput { text <=> root.key-text; enabled: root.editable; placeholder-text: "触发键，例如 Control+space"; input-label: "触发键"; }
+            VisualChoice {
+                enabled: root.editable;
+                model: ["始终 always", "组字 composing", "有候选 has_menu", "翻页 paging", "预测 predicting"];
+                current-index: root.condition-index; accessible-label: "触发条件";
+                selected(index) => { root.condition-index = index; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VisualChoice {
+                enabled: root.editable;
+                model: ["发送按键 send", "发送序列 send_sequence", "翻转开关 toggle", "开启 set_option", "关闭 unset_option", "切换方案 select"];
+                current-index: root.action-index; accessible-label: "执行动作";
+                selected(index) => { root.action-index = index; }
+            }
+            VisualInput { text <=> root.argument-text; enabled: root.editable; placeholder-text: "动作参数"; input-label: "动作参数"; }
+            WorkbenchButton { label: "更新此行"; active: root.editable; clicked => { root.update(root.selected-row, root.key-text, root.condition-index, root.action-index, root.argument-text); } }
+        }
+        ScrollView {
+            min-height: 60px; max-height: 100px; content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 3px;
+                if root.findings.length == 0 : Text { text: "当前可核对的绑定没有冲突"; color: Theme.muted; font-size: 12px; }
+                for finding in root.findings : WorkbenchButton {
+                    label: finding.title; flat: true; leading: true;
+                    clicked => { root.locate(finding.row-id); }
+                }
+            }
+        }
+        Text { text: root.status; color: Theme.warning; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px;
+            close := WorkbenchButton { label: "取消"; clicked => { root.cancelled(); } }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton { label: "完成编辑"; emphasized: true; active: root.can-finish; clicked => { root.accepted(); } }
+        }
+    }
+}

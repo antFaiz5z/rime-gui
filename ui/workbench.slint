@@ -1,12 +1,17 @@
-import { Button, Palette, TextEdit } from "std-widgets.slint";
+import { Button, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Glyph, WorkbenchButton } from "visual-controls.slint";
+import { Glyph, WorkbenchButton, VisualInput } from "visual-controls.slint";
 import { SettingRowData, SettingsTree, InspectorContent, ListEditor, VisualChoice, VisualSwitch } from "config-components.slint";
 import { BackupPanel } from "backup-components.slint";
 import { AboutComponentData, AboutPanel } from "about-components.slint";
+import { BindingRowData, BindingFindingData, BindingPanel } from "binding-components.slint";
+import { DictionaryPanel } from "dictionary-components.slint";
+import { OpenccPanel } from "opencc-components.slint";
+import { SpellingPanel } from "spelling-components.slint";
 
 export { SettingRowData }
 export { AboutComponentData }
+export { BindingRowData, BindingFindingData }
 
 component NavEntry inherits Rectangle {
     in property <image> icon;
@@ -70,6 +75,7 @@ component WorkbenchInput inherits Rectangle {
     in property <bool> active: true;
     in property <bool> test;
     out property <bool> editing: input.has-focus;
+    out property <bool> composing: input.preedit-text != "";
     callback accepted();
     forward-focus: input;
     height: test ? 25px : 27px;
@@ -172,11 +178,35 @@ export component WorkbenchWindow inherits Window {
     in property <string> auto-status;
     in property <bool> window-active;
     out property <bool> automatic-input-idle: root.window-active && root.modal-kind == 0
-        && !field-search.editing && !test-input.editing && !root.field-editing;
+        && !field-search.composing && !test-input.composing && !root.field-editing;
     in property <[AboutComponentData]> about-components;
     in property <string> about-input-shortcuts;
     in property <string> about-tool-shortcuts;
     in property <string> about-version-summary;
+    in property <string> guided-status;
+    in property <string> guided-preview;
+    in property <bool> guided-can-apply;
+    in property <[BindingRowData]> binding-rows;
+    in property <[BindingFindingData]> binding-findings;
+    in property <int> binding-selected: -1;
+    in property <bool> binding-editable;
+    in-out property <string> binding-key;
+    in-out property <int> binding-condition;
+    in-out property <int> binding-action;
+    in-out property <string> binding-argument;
+    in property <[string]> spelling-rows;
+    in property <int> spelling-selected: -1;
+    in property <bool> spelling-editable;
+    in property <bool> spelling-full-pinyin;
+    in property <string> spelling-result;
+    in-out property <string> spelling-rule;
+    in property <[string]> dictionary-items;
+    in-out property <int> dictionary-index;
+    in-out property <string> dictionary-user;
+    in-out property <bool> dictionary-learning;
+    in-out property <int> menu-page-count: 5;
+    in-out property <string> menu-keys;
+    in-out property <string> menu-labels;
     in property <string> history-text;
     in property <[string]> versions;
     in property <int> selected-version: -1;
@@ -221,6 +251,16 @@ export component WorkbenchWindow inherits Window {
     callback auto-wake();
     callback about-project-url(int) -> string;
     callback about-refresh();
+    callback guided-open(string) -> int;
+    callback guided-close();
+    callback guided-commit(int) -> bool;
+    callback guided-invalidate();
+    callback binding-operation(string, int, int, string);
+    callback binding-update(int, string, int, int, string);
+    callback opencc-preview(string, string, int, bool);
+    callback dictionary-preview(string, int, string, bool);
+    callback spelling-operation(string, int, int, string);
+    callback menu-preview(int, string, string);
     callback retry();
     callback clear-selection();
     callback deploy(int);
@@ -296,6 +336,19 @@ export component WorkbenchWindow inherits Window {
         }
         if (closed == 3) { settings-entry.focus(); }
         if (closed == 4) { field-search.focus(); }
+        if (closed >= 6) { root.guided-close(); field-search.focus(); }
+    }
+
+    public function open-structured(id: string) -> bool {
+        let result = root.guided-open(id);
+        if result <= 0 { return false; }
+        root.modal-kind = result;
+        if result == 6 { binding-pane.focus-entry(); }
+        if result == 7 { opencc-pane.focus-entry(); }
+        if result == 8 { dictionary-pane.focus-entry(); }
+        if result == 9 { spelling-pane.focus-entry(); }
+        if result == 10 { menu-number.focus(); }
+        return true;
     }
 
     changed theme-preference => {
@@ -685,7 +738,10 @@ export component WorkbenchWindow inherits Window {
                     candidate-write-scope(index) => { root.candidate-write-scope(index); }
                     restore-inheritance(id) => { root.restore-inheritance(id); }
                     edit-text(id, value) => { root.edit-text(id, value); }
-                    open-list(id) => { root.open-list(id); root.modal-kind = 4; list-dialog.focus-input(); }
+                    open-list(id) => {
+                        if id == "engine/filters" { root.open-list(id); root.modal-kind = 4; list-dialog.focus-input(); }
+                        else { root.open-structured(id); }
+                    }
                     inspect(id) => {
                         root.inspect-field(id);
                         root.inspector-open = true;
@@ -843,8 +899,8 @@ export component WorkbenchWindow inherits Window {
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: root.modal-kind == 5 ? min(590px, root.width * 0.92) : min(500px, root.width * 0.9);
-            height: root.modal-kind == 5 ? min(640px, root.height * 0.88) : root.modal-kind == 4 ? 328px : root.modal-kind == 2 ? 414px : root.modal-kind == 1 ? 310px : 320px;
+            width: root.modal-kind >= 5 ? min(590px, root.width * 0.92) : min(500px, root.width * 0.9);
+            height: root.modal-kind >= 6 ? min(490px, root.height * 0.91) : root.modal-kind == 5 ? min(640px, root.height * 0.88) : root.modal-kind == 4 ? 328px : root.modal-kind == 2 ? 414px : root.modal-kind == 1 ? 310px : 320px;
             border-radius: 10px;
             background: Theme.surface-raised;
             border-width: 1px; border-color: Theme.strong-border;
@@ -977,6 +1033,92 @@ export component WorkbenchWindow inherits Window {
                     if url != "" && !Platform.open-url(url) { root.about-status = "无法打开项目链接"; }
                 }
                 cancelled => { root.close-modal(); }
+            }
+            binding-pane := BindingPanel {
+                visible: root.modal-kind == 6;
+                rows: root.binding-rows; findings: root.binding-findings;
+                selected-row: root.binding-selected; editable: root.binding-editable;
+                status: root.guided-status; can-finish: root.binding-rows.length > 0 || root.binding-selected == -1;
+                key-text <=> root.binding-key; condition-index <=> root.binding-condition;
+                action-index <=> root.binding-action; argument-text <=> root.binding-argument;
+                select(row) => { root.binding-operation("select", row, 0, ""); }
+                locate(id) => { root.binding-operation("locate", 0, 0, id); }
+                update(row, key, condition, action, argument) => { root.binding-update(row, key, condition, action, argument); }
+                move-row(from, to) => { root.binding-operation("move", from, to, ""); }
+                add-row => { root.binding-operation("add", 0, 0, ""); }
+                remove-row(row) => { root.binding-operation("remove", row, 0, ""); }
+                accepted => { if root.guided-commit(6) { root.close-modal(); } }
+                cancelled => { root.close-modal(); }
+            }
+            opencc-pane := OpenccPanel {
+                visible: root.modal-kind == 7;
+                preview-text: root.guided-preview; resource-status: root.guided-status;
+                can-apply: root.guided-can-apply;
+                preview(instance, option, direction, enabled) => { root.opencc-preview(instance, option, direction, enabled); }
+                invalidated => { if root.modal-kind == 7 { root.guided-invalidate(); } }
+                accepted => { if root.guided-commit(7) { root.close-modal(); } }
+                cancelled => { root.close-modal(); }
+            }
+            dictionary-pane := DictionaryPanel {
+                visible: root.modal-kind == 8;
+                dictionaries: root.dictionary-items;
+                dictionary-index <=> root.dictionary-index;
+                user-dict <=> root.dictionary-user; learning-enabled <=> root.dictionary-learning;
+                preview-text: root.guided-preview; report-text: root.guided-status; can-apply: root.guided-can-apply;
+                preview(instance, dictionary, user, learning) => { root.dictionary-preview(instance, dictionary, user, learning); }
+                invalidated => { if root.modal-kind == 8 { root.guided-invalidate(); } }
+                accepted => { if root.guided-commit(8) { root.close-modal(); } }
+                cancelled => { root.close-modal(); }
+            }
+            spelling-pane := SpellingPanel {
+                visible: root.modal-kind == 9;
+                rules: root.spelling-rows; selected-rule: root.spelling-selected; editable: root.spelling-editable;
+                full-pinyin: root.spelling-full-pinyin; can-finish: true; status: root.guided-status;
+                sample-result: root.spelling-result; rule-text <=> root.spelling-rule;
+                select-rule(row) => { root.spelling-operation("select", row, 0, ""); }
+                update-rule(row, text) => { root.spelling-operation("update", row, 0, text); }
+                move-rule(from, to) => { root.spelling-operation("move", from, to, ""); }
+                add-rule(text) => { root.spelling-operation("add", 0, 0, text); }
+                remove-rule(row) => { root.spelling-operation("remove", row, 0, ""); }
+                preset(which) => { root.spelling-operation("preset", which, 0, ""); }
+                test-rule(row, sample) => { root.spelling-operation("sample", row, 0, sample); }
+                accepted => { if root.guided-commit(9) { root.close-modal(); } }
+                cancelled => { root.close-modal(); }
+            }
+            VerticalLayout {
+                visible: root.modal-kind == 10;
+                padding: 20px; spacing: 10px;
+                Text { text: "候选菜单 · 当前方案"; font-size: 18px; font-weight: 600; color: Theme.text; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "每页候选数"; color: Theme.text; vertical-alignment: center; }
+                    menu-number := VisualInput { text: root.menu-page-count; input-label: "每页候选数"; edited => { root.guided-invalidate(); } }
+                }
+                VisualInput {
+                    text <=> root.menu-keys; input-label: "选择键";
+                    placeholder-text: "选择键，例如 asdfg"; edited => { root.guided-invalidate(); }
+                }
+                VisualInput {
+                    text <=> root.menu-labels; input-label: "选择标签";
+                    placeholder-text: "选择标签，以逗号分隔"; edited => { root.guided-invalidate(); }
+                }
+                ScrollView {
+                    vertical-stretch: 1; content-width: self.visible-width; horizontal-scrollbar-policy: always-off;
+                    Text { text: root.guided-status; color: Theme.text; font-size: 12px; wrap: word-wrap; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    WorkbenchButton { label: "取消"; clicked => { root.close-modal(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    WorkbenchButton {
+                        label: "预览候选位置";
+                        clicked => {
+                            let number = menu-number.text.to-float();
+                            root.menu-preview(menu-number.text.is-float() && number == round(number) ? number : 0, root.menu-keys, root.menu-labels);
+                        }
+                    }
+                    WorkbenchButton { label: "完成"; emphasized: true; active: root.guided-can-apply; clicked => { if root.guided-commit(10) { root.close-modal(); } } }
+                }
             }
         }
     }

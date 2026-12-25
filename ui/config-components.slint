@@ -384,6 +384,7 @@ export component SettingsTree inherits Rectangle {
                                     }
                                     Rectangle { width: 1px; background: Theme.border; }
                                     number-text := TextInput {
+                                        property <bool> pending-input: self.has-focus && (self.preedit-text != "" || self.text != row.number + "");
                                         horizontal-stretch: 1;
                                         enabled: root.interactive;
                                         text: row.number;
@@ -393,10 +394,8 @@ export component SettingsTree inherits Rectangle {
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                         accessible-label: row.title;
-                                        changed has-focus => {
-                                            root.field-editing(self.has-focus);
-                                            if !self.has-focus { self.text = row.number; }
-                                        }
+                                        changed pending-input => { root.field-editing(self.pending-input); }
+                                        changed has-focus => { if !self.has-focus { self.text = row.number; } }
                                         key-pressed(event) => {
                                             if event.text == Key.UpArrow || event.text == Key.DownArrow {
                                                 if event.text == Key.UpArrow && row.number < row.maximum { root.change-number(row.id, row.number + 1); }
@@ -471,6 +470,7 @@ export component SettingsTree inherits Rectangle {
                                 border-radius: Theme.radius;
                                 background: Theme.control-bg;
                                 text-input := TextInput {
+                                    property <bool> pending-input: self.has-focus && (self.preedit-text != "" || self.text != row.value);
                                     x: 8px; width: parent.width - 16px;
                                     enabled: root.interactive;
                                     text: row.value;
@@ -478,10 +478,8 @@ export component SettingsTree inherits Rectangle {
                                     vertical-alignment: center;
                                     accessible-label: row.title;
                                     single-line: true;
-                                    changed has-focus => {
-                                        root.field-editing(self.has-focus);
-                                        if !self.has-focus { self.text = row.value; }
-                                    }
+                                    changed pending-input => { root.field-editing(self.pending-input); }
+                                    changed has-focus => { if !self.has-focus { self.text = row.value; } }
                                     accepted => { root.edit-text(row.id, self.text); }
                                 }
                             }

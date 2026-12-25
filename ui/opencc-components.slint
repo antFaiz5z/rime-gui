@@ -1,0 +1,74 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+// 表单提交由调用方生成真实补丁，并按资源目录证据决定应用资格。
+export component OpenccPanel inherits Rectangle {
+    in-out property <string> instance-name: "simplifier";
+    in-out property <string> option-name: "simplification";
+    in-out property <int> direction;
+    in-out property <bool> conversion-enabled;
+    in property <string> preview-text;
+    in property <string> resource-status;
+    in property <bool> can-apply;
+    callback preview(string, string, int, bool);
+    callback accepted();
+    callback cancelled();
+    callback invalidated();
+    changed instance-name => { root.invalidated(); }
+    changed option-name => { root.invalidated(); }
+    changed direction => { root.invalidated(); }
+    changed conversion-enabled => { root.invalidated(); }
+    public function focus-entry() { instance-input.focus(); }
+    min-height: 360px;
+    accessible-role: groupbox;
+    accessible-label: "繁简与区域转换";
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+        Text { text: "繁简与区域转换"; color: Theme.text; font-size: 18px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "转换实例"; color: Theme.text; font-size: 12px; }
+                instance-input := VisualInput { text <=> root.instance-name; input-label: "转换实例"; }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "转换开关"; color: Theme.text; font-size: 12px; }
+                VisualInput { text <=> root.option-name; input-label: "转换开关名称"; }
+            }
+        }
+        VisualChoice {
+            model: ["简体 → 繁体", "繁体 → 简体", "简体 → 台湾字形", "简体 → 香港字形"];
+            current-index: root.direction;
+            accessible-label: "转换方向";
+            selected(index) => { root.direction = index; }
+        }
+        VisualChoice {
+            model: ["默认关闭", "默认开启"];
+            current-index: root.conversion-enabled ? 1 : 0;
+            accessible-label: "转换开关初始状态";
+            selected(index) => { root.conversion-enabled = index == 1; }
+        }
+        Text { text: root.resource-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            Text { text: root.preview-text; color: Theme.text; font-family: Theme.mono; font-size: 12px; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton { label: "取消"; clicked => { root.cancelled(); } }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton {
+                label: "预览修改";
+                clicked => { root.preview(root.instance-name, root.option-name, root.direction, root.conversion-enabled); }
+            }
+            WorkbenchButton { label: "完成"; emphasized: true; active: root.can-apply; clicked => { root.accepted(); } }
+        }
+    }
+}

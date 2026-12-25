@@ -266,6 +266,60 @@ fn check_about_roundtrip(window: &WorkbenchWindow, directory: &std::path::Path) 
     println!("Native About, pending shortcut evidence and settings roundtrip passed");
 }
 
+fn check_guided_settings(window: &WorkbenchWindow, directory: &std::path::Path) {
+    let draft = window.get_draft_count();
+    assert!(window.invoke_open_structured("engine-121".into()));
+    assert!(window.get_binding_findings().row_count() >= 3);
+    let first = window.get_binding_rows().row_data(0).unwrap().id;
+    window.invoke_binding_operation("locate".into(), 0, 0, first.clone());
+    assert_eq!(window.get_binding_selected(), 0);
+    window.invoke_binding_operation("move".into(), 0, 1, "".into());
+    assert_eq!(window.get_binding_rows().row_data(1).unwrap().id, first);
+    assert_eq!(window.get_draft_count(), draft, "局部编辑暂存于弹窗");
+    save_snapshot(window, directory.join("layout-bindings.ppm"));
+    assert!(window.invoke_guided_commit(6));
+    click(window, 28.0, 65.0);
+    assert_eq!(window.get_draft_count(), draft + 1);
+    assert!(window.get_preview_text().contains("custom_member"));
+    window.invoke_draft_undo();
+    assert_eq!(window.get_draft_count(), draft);
+
+    assert!(window.invoke_open_structured("guide/opencc".into()));
+    window.invoke_opencc_preview("traditional".into(), "traditional".into(), 2, true);
+    assert!(!window.get_guided_can_apply());
+    assert!(window.get_guided_status().contains("s2tw.json"));
+    window.invoke_opencc_preview("traditional".into(), "traditional".into(), 1, true);
+    assert!(window.get_guided_can_apply());
+    assert!(window.get_guided_preview().contains("t2s.json"));
+    click(window, 28.0, 65.0);
+
+    assert!(window.invoke_open_structured("guide/dictionary".into()));
+    window.invoke_dictionary_preview("translator".into(), 3, "learning".into(), true);
+    assert!(!window.get_guided_can_apply());
+    assert!(window.get_guided_status().contains("循环"));
+    window.invoke_dictionary_preview("translator".into(), 2, "learning".into(), true);
+    assert!(window.get_guided_can_apply());
+    assert!(window.get_guided_status().contains("重建"));
+    click(window, 28.0, 65.0);
+
+    assert!(window.invoke_open_structured("engine-042".into()));
+    window.invoke_spelling_operation("sample".into(), 0, 0, "ni".into());
+    assert!(window.get_spelling_result().contains("li"));
+    window.invoke_spelling_operation("update".into(), 0, 0, "derive/[/x/".into());
+    assert!(window.get_guided_status().contains("未闭合"));
+    click(window, 28.0, 65.0);
+
+    assert!(window.invoke_open_structured("guide/menu".into()));
+    window.invoke_menu_preview(5, "aab".into(), "1, 2".into());
+    assert!(!window.get_guided_can_apply());
+    assert!(window.get_guided_status().contains("重复选择键"));
+    window.invoke_menu_preview(5, "abcde".into(), "一, 二, 三, 四, 五".into());
+    assert!(window.get_guided_can_apply());
+    click(window, 28.0, 65.0);
+    assert_eq!(window.get_draft_count(), draft);
+    println!("Native guided conflicts, OpenCC, dictionary, spelling and candidate previews passed");
+}
+
 fn main() {
     let Some(directory) = std::env::var_os("M2_LAYOUT_EVIDENCE") else {
         println!("Native layout checks require M2_LAYOUT_EVIDENCE and an active desktop session");
@@ -308,6 +362,7 @@ fn main() {
     let has_deployer = std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_some()
         && std::env::var_os("RIME_GUI_TEST_ENGINE_VERSION").is_some();
     let check_auto = has_deployer && std::env::var_os("M3_VALIDATE_AUTOMATIC").is_some();
+    let check_guided = std::env::var_os("M3_VALIDATE_GUIDED").is_some();
     let auto_start = std::cell::Cell::new(None::<std::time::Instant>);
     let step = Rc::new(RefCell::new((0usize, false)));
     let timer = slint::Timer::default();
@@ -324,6 +379,7 @@ fn main() {
                 check_catalog_navigation(&window);
                 check_recovery_preview(&window);
                 check_about_roundtrip(&window, &directory);
+                if check_guided { check_guided_settings(&window, &directory); }
                 if check_auto {
                     assert!(!window.get_auto_enabled());
                     window.invoke_auto_set(true);
