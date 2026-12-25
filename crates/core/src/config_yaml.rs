@@ -2,6 +2,9 @@
 
 use std::{collections::HashSet, fmt, ops::Range};
 
+mod structured;
+pub use structured::ValueEditor;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ConfigValue {
     Bool(bool),
@@ -9,6 +12,8 @@ pub enum ConfigValue {
     String(String),
     EmptyList,
     EmptyMap,
+    List(Vec<ConfigValue>),
+    Map(Vec<(String, ConfigValue)>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -106,8 +111,11 @@ fn unquote(text: &str) -> Result<String, YamlError> {
 }
 
 fn entries(source: &str) -> Result<Vec<Entry>, YamlError> {
-    let mut result = Vec::new();
+    let mut result: Vec<Entry> = Vec::new();
     let mut offset = 0;
+    let mut patch_indent = None;
+    let mut child_indent = None;
+    let mut nested_owner: Option<usize> = None;
     for raw in source.split_inclusive('\n') {
         let line = raw.trim_end_matches(['\r', '\n']);
         let indent = line.len() - line.trim_start_matches(' ').len();
@@ -118,6 +126,25 @@ fn entries(source: &str) -> Result<Vec<Entry>, YamlError> {
         }
         if text == "---" || text == "..." || text.starts_with('%') || text.contains('\t') {
             return Err(error("多文档或制表符配置需要手动检查"));
+        }
+        if let Some(owner) = nested_owner {
+            if indent > result[owner].indent {
+                result[owner].line.end = offset + raw.len();
+                result[owner].value.end = offset + line.len();
+                offset += raw.len();
+                continue;
+            }
+            nested_owner = None;
+        }
+        if indent == 0 {
+            patch_indent = None;
+            child_indent = None;
+        } else if patch_indent.is_none() {
+            // 无关根节点的内容保持原文。
+            offset += raw.len();
+            continue;
+        } else if indent != *child_indent.get_or_insert(indent) {
+            return Err(error("patch 子节点缩进不明确"));
         }
         let colon = delimiter(text, ':')?.ok_or_else(|| error("配置不是可定位的映射"))?;
         if !text[colon + 1..].is_empty() && !text[colon + 1..].starts_with(char::is_whitespace) {
@@ -133,18 +160,30 @@ fn entries(source: &str) -> Result<Vec<Entry>, YamlError> {
         let rest = &source[value_start..offset + line.len()];
         let end = delimiter(rest, '#')?.unwrap_or(rest.len());
         let end = rest[..end].trim_end().len();
+        let is_patch = indent == 0 && key == "patch";
         result.push(Entry {
             key,
             indent,
             line: offset..offset + raw.len(),
             value: value_start..value_start + end,
         });
+        if is_patch {
+            patch_indent = Some(indent);
+        } else if indent > 0 && end == 0 {
+            if rest.contains('#') {
+                return Err(error("块节点行内注释需要保真结构化编辑"));
+            }
+            nested_owner = Some(result.len() - 1);
+        }
         offset += raw.len();
     }
     Ok(result)
 }
 
 fn scalar(text: &str) -> Result<ConfigValue, YamlError> {
+    if text.contains('\n') || text.trim_start().starts_with(['[', '{']) {
+        return structured::parse(text);
+    }
     match text {
         "true" => Ok(ConfigValue::Bool(true)),
         "false" => Ok(ConfigValue::Bool(false)),
@@ -183,6 +222,7 @@ fn quoted(s: &str) -> String {
 }
 fn render(value: &ConfigValue) -> Result<String, YamlError> {
     Ok(match value {
+        ConfigValue::List(_) | ConfigValue::Map(_) => structured::render(value)?,
         ConfigValue::Bool(v) => v.to_string(),
         ConfigValue::Integer(v) => v.to_string(),
         ConfigValue::EmptyList => "[]".into(),
@@ -268,9 +308,25 @@ pub fn edit_patch(
     let mut output = text.to_owned();
     if let Some(entry) = existing {
         let original = scalar(&text[entry.value.clone()])?;
+        let unchanged = matches!(action, PatchEdit::Set(value) if value == &original);
+        if !unchanged && text[entry.value.clone()].contains('\n') {
+            for line in text[entry.value.clone()].lines() {
+                if delimiter(line, '#')?.is_some() {
+                    return Err(error("集合包含注释，当前编辑器无法保真修改，请保留原值"));
+                }
+            }
+        }
         match action {
             PatchEdit::Set(value) if value == &original => {}
-            PatchEdit::Set(value) => output.replace_range(entry.value.clone(), &render(value)?),
+            PatchEdit::Set(value) => {
+                let next = render(value)?;
+                let prefix = if text[entry.value.clone()].starts_with(['\r', '\n']) {
+                    " "
+                } else {
+                    ""
+                };
+                output.replace_range(entry.value.clone(), &format!("{prefix}{next}"));
+            }
             PatchEdit::Inherit => {
                 let tail = &text[entry.value.end..entry.line.end];
                 if let Some(comment) = tail.find('#') {
@@ -379,6 +435,11 @@ pub fn compiled_value(source: &str, key: &str) -> Result<Option<ConfigValue>, Ya
         let end = delimiter(value, '#')?.unwrap_or(value.len());
         let value = value[..end].trim_end();
         if depth + 1 == parts.len() {
+            if value.is_empty() && next > index + 1 {
+                let start = lines[index + 1].0;
+                let end = lines.get(next).map_or(source.len(), |line| line.0);
+                return structured::parse(&source[start..end]).map(Some);
+            }
             return scalar(value).map(Some);
         }
         if !value.is_empty() {
@@ -493,7 +554,6 @@ mod tests {
             "patch:\n  menu/page_size: 5\n  menu/page_size: 7\n",
             "patch:\n  menu/page_size: &alias 5\n",
             "patch:\n  menu:\n    page_size: 5\n",
-            "patch:\n  menu/page_size: [5, 7]\n",
             "patch:\n  menu/page_size: |\n    text\n",
         ] {
             assert!(

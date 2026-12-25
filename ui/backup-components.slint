@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { WorkbenchButton } from "visual-controls.slint";
 import { VisualChoice } from "config-components.slint";
@@ -18,6 +18,10 @@ export component BackupPanel inherits Rectangle {
     in property <bool> can-confirm;
     in property <bool> preview-open;
     in property <bool> has-drafts;
+    in property <bool> importing;
+    in-out property <string> package-path;
+    in-out property <int> conflict-policy;
+    in-out property <bool> export-selected;
     callback create-backup();
     callback import-config();
     callback export-config();
@@ -29,7 +33,6 @@ export component BackupPanel inherits Rectangle {
     callback cancelled();
     public function focus-entry() { close-button.focus(); }
     min-height: 350px;
-    background: Theme.surface-raised;
     accessible-role: groupbox;
     accessible-label: "配置备份";
     VerticalLayout {
@@ -84,9 +87,35 @@ export component BackupPanel inherits Rectangle {
         ScrollView {
             vertical-stretch: 1;
             min-height: 80px;
-            content-width: self.width;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
             VerticalLayout {
                 spacing: 8px;
+                if !root.preview-open : VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "配置包文件路径"; color: Theme.text; font-size: 12px; }
+                    LineEdit {
+                        text <=> root.package-path;
+                        enabled: !root.busy;
+                        placeholder-text: "完整路径，以 .rime-config.json 结尾";
+                        accessible-label: "配置包完整路径";
+                    }
+                    Text { text: "导出使用新文件名；导入先预览差异并保留本地冲突项。"; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    VisualChoice {
+                        model: ["保留本地冲突项", "使用包内冲突值"];
+                        current-index: root.conflict-policy;
+                        enabled: !root.busy;
+                        accessible-label: "导入冲突处理";
+                        selected(index) => { root.conflict-policy = index; }
+                    }
+                    VisualChoice {
+                        model: ["导出当前已保存配置", "导出所选备份版本"];
+                        current-index: root.export-selected ? 1 : 0;
+                        enabled: root.selected-version >= 0 && !root.busy;
+                        accessible-label: "配置导出来源";
+                        selected(index) => { root.export-selected = index == 1; }
+                    }
+                }
                 Text {
                     text: root.version-summary;
                     color: Theme.muted; font-size: 12px; wrap: word-wrap;
@@ -97,7 +126,7 @@ export component BackupPanel inherits Rectangle {
                     color: Theme.text; wrap: word-wrap;
                 }
                 if root.has-drafts : Text {
-                    text: "当前有未应用草稿。回滚前请先应用或撤销草稿，再刷新差异。";
+                    text: "当前有未应用草稿。执行前请先应用或撤销草稿，再刷新差异。";
                     color: Theme.warning; font-size: 12px; wrap: word-wrap;
                 }
                 if root.status-text != "" : Text {
@@ -122,7 +151,7 @@ export component BackupPanel inherits Rectangle {
                 }
             }
             if root.preview-open : WorkbenchButton {
-                label: "回滚并部署"; emphasized: true;
+                label: root.importing ? "合并导入并部署" : "回滚并部署"; emphasized: true;
                 active: root.can-confirm && !root.busy && !root.has-drafts;
                 clicked => { root.confirm-restore(); }
             }

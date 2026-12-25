@@ -196,6 +196,43 @@ export component VisualChoice inherits Rectangle {
     }
 }
 
+export component VisualSwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> active: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 34px; height: 19px;
+    opacity: root.active ? 1 : 0.45;
+    border-radius: 12px;
+    background: root.checked ? Theme.accent : Theme.host-win ? transparent : Theme.strong-border;
+    border-width: switch-focus.has-focus ? 2px : 1px;
+    border-color: switch-focus.has-focus ? Theme.focus : Theme.host-win && !root.checked ? Theme.muted : Theme.border;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-enabled: root.active;
+    accessible-action-default => { if (root.active) { root.toggled(!root.checked); } }
+    forward-focus: switch-focus;
+    Rectangle {
+        x: root.checked ? 17px : Theme.host-win ? 4px : 2px;
+        y: (parent.height - self.height) / 2;
+        width: Theme.host-win && !root.checked ? 11px : 15px; height: self.width;
+        border-radius: 8px;
+        background: root.checked ? Theme.on-accent : Theme.host-win ? Theme.muted : #ffffff;
+    }
+    switch-focus := FocusScope {
+        enabled: root.active;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.active;
+        clicked => { switch-focus.focus(); root.toggled(!root.checked); }
+    }
+}
+
 export component SettingsTree inherits Rectangle {
     in property <bool> interactive: true;
     in property <[SettingRowData]> rows;
@@ -206,6 +243,7 @@ export component SettingsTree inherits Rectangle {
     callback candidate-write-scope(int);
     callback restore-inheritance(string);
     callback edit-text(string, string);
+    callback field-editing(bool);
     callback open-list(string);
     callback inspect(string);
     background: Theme.surface;
@@ -355,7 +393,10 @@ export component SettingsTree inherits Rectangle {
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                         accessible-label: row.title;
-                                        changed has-focus => { if !self.has-focus { self.text = row.number; } }
+                                        changed has-focus => {
+                                            root.field-editing(self.has-focus);
+                                            if !self.has-focus { self.text = row.number; }
+                                        }
                                         key-pressed(event) => {
                                             if event.text == Key.UpArrow || event.text == Key.DownArrow {
                                                 if event.text == Key.UpArrow && row.number < row.maximum { root.change-number(row.id, row.number + 1); }
@@ -364,16 +405,14 @@ export component SettingsTree inherits Rectangle {
                                             }
                                             reject
                                         }
-                                        accepted => { self.text = row.number; }
-                                        edited => {
+                                        accepted => {
                                             if self.text.is-float() {
                                                 let value = self.text.to-float();
                                                 if value == round(value) && value >= row.minimum && value <= row.maximum && value != row.number {
                                                     root.change-number(row.id, value);
                                                 }
-                                            } else if self.text != "" {
-                                                self.text = row.number;
                                             }
+                                            self.text = row.number;
                                         }
                                     }
                                     Rectangle { width: 1px; background: Theme.border; }
@@ -391,35 +430,10 @@ export component SettingsTree inherits Rectangle {
                                     background: number-text.has-focus ? Theme.focus : Theme.muted;
                                 }
                             }
-                            if row.editable && row.kind == "bool" && row.has-value : Rectangle {
-                                width: 34px; height: 19px; y: 4px;
-                                border-radius: 12px;
-                                background: row.checked ? Theme.accent : Theme.host-win ? transparent : Theme.strong-border;
-                                border-width: switch-focus.has-focus ? 2px : 1px;
-                                border-color: switch-focus.has-focus ? Theme.focus : Theme.host-win && !row.checked ? Theme.muted : Theme.border;
-                                accessible-role: checkbox;
-                                accessible-label: row.title;
-                                accessible-checked: row.checked;
-                                accessible-enabled: root.interactive;
-                                forward-focus: switch-focus;
-                                Rectangle {
-                                    x: row.checked ? 17px : Theme.host-win ? 4px : 2px;
-                                    y: (parent.height - self.height) / 2;
-                                    width: Theme.host-win && !row.checked ? 11px : 15px; height: self.width;
-                                    border-radius: 8px;
-                                    background: row.checked ? Theme.on-accent : Theme.host-win ? Theme.muted : #ffffff;
-                                }
-                                switch-focus := FocusScope {
-                                    enabled: root.interactive;
-                                    key-pressed(event) => {
-                                        if event.text == " " { root.change-bool(row.id, !row.checked); return accept; }
-                                        reject
-                                    }
-                                }
-                                TouchArea {
-                                    enabled: root.interactive;
-                                    clicked => { switch-focus.focus(); root.change-bool(row.id, !row.checked); }
-                                }
+                            if row.editable && row.kind == "bool" && row.has-value : VisualSwitch {
+                                y: 4px; label: row.title;
+                                checked: row.checked; active: root.interactive;
+                                toggled(value) => { root.change-bool(row.id, value); }
                             }
                             if row.editable && row.kind == "bool" && !row.has-value : VisualChoice {
                                 enabled: root.interactive;
@@ -463,7 +477,12 @@ export component SettingsTree inherits Rectangle {
                                     color: Theme.text; font-size: 12px;
                                     vertical-alignment: center;
                                     accessible-label: row.title;
-                                    edited => { root.edit-text(row.id, self.text); }
+                                    single-line: true;
+                                    changed has-focus => {
+                                        root.field-editing(self.has-focus);
+                                        if !self.has-focus { self.text = row.value; }
+                                    }
+                                    accepted => { root.edit-text(row.id, self.text); }
                                 }
                             }
                             if row.editable && row.kind == "list" : WorkbenchButton {

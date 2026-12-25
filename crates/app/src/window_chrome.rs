@@ -16,24 +16,27 @@ pub fn backend_selector() -> slint::BackendSelector {
     selector
 }
 
-/// 跟随 Linux 合成器协商的实际装饰状态，避免原生和自绘按钮同时出现。
+/// 跟随宿主窗口焦点与 Linux 合成器协商的实际装饰状态。
 pub fn observe_decoration(window: &crate::WorkbenchWindow) {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-
     use slint::ComponentHandle;
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 
     let weak = window.as_weak();
     // Winit 的窗口过滤器只有一个槽位，后续宿主事件处理应合并在这里。
     window.window().on_winit_window_event(move |window, event| {
-        if matches!(
-            event,
-            WindowEvent::Resized(_)
-                | WindowEvent::ScaleFactorChanged { .. }
-                | WindowEvent::RedrawRequested
-        ) && let Some(decorated) = window.with_winit_window(|window| window.is_decorated())
+        if let WindowEvent::Focused(focused) = event
+            && let Some(component) = weak.upgrade()
+        {
+            component.set_window_active(*focused);
+        }
+        if cfg!(target_os = "linux")
+            && matches!(
+                event,
+                WindowEvent::Resized(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+                    | WindowEvent::RedrawRequested
+            )
+            && let Some(decorated) = window.with_winit_window(|window| window.is_decorated())
             && let Some(component) = weak.upgrade()
         {
             component.set_window_manager_decoration(decorated);

@@ -1,5 +1,15 @@
-use std::{collections::BTreeMap, path::PathBuf, time::Duration};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
+mod about;
+mod automatic;
 mod catalog;
 mod recovery;
 
@@ -9,7 +19,9 @@ use rime_gui_core::{
     config_engine::{EngineCompiler, EngineIdentity},
     config_store::Store,
     config_yaml::{ConfigValue, PatchEdit},
-    deployment::{DeploymentAdapter, DeploymentBook, DeploymentResult, DeploymentTicket},
+    deployment::{
+        ConfirmedConfig, DeploymentAdapter, DeploymentBook, DeploymentResult, DeploymentTicket,
+    },
 };
 
 pub struct Workbench {
@@ -26,20 +38,36 @@ pub struct Workbench {
     sample: Option<Sample>,
     busy: bool,
     recovery: recovery::Dialog,
+    automatic: automatic::Automatic,
+    active_auto: Option<Arc<AtomicBool>>,
+    flight: Option<InFlightDraft>,
+    saved_by_job: bool,
+    deploy_issue: Option<&'static str>,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
+
+#[derive(Clone, Default)]
+struct Draft {
+    baseline: Option<ChangePlan>,
+    plan: Option<ChangePlan>,
+    edits: DraftEdits,
+    undo: Vec<DraftEdits>,
+    redo: Vec<DraftEdits>,
+}
+
+struct InFlightDraft {
+    submitted: DraftEdits,
+    draft: Draft,
+    confirmed: Option<ConfirmedConfig>,
+}
 
 struct Sample {
     _fixture: tempfile::TempDir,
     store: Store,
     target: ConfigTarget,
-    baseline: Option<ChangePlan>,
-    plan: Option<ChangePlan>,
+    draft: Draft,
     deployments: DeploymentBook,
     sources: BTreeMap<String, String>,
-    edits: DraftEdits,
-    undo: Vec<DraftEdits>,
-    redo: Vec<DraftEdits>,
     recovery_blocked: bool,
 }
 const NAMES: [&str; 2] = ["default.custom.yaml", "synthetic.custom.yaml"];
@@ -71,12 +99,8 @@ impl Workbench {
                 _fixture: fixture,
                 store,
                 target,
-                baseline: Some(plan.clone()),
-                plan: Some(plan),
+                draft: Draft::new(plan),
                 deployments: DeploymentBook::default(),
-                edits: BTreeMap::new(),
-                undo: Vec::new(),
-                redo: Vec::new(),
                 recovery_blocked: false,
                 sources: BTreeMap::from([(
                     "synthetic.schema.yaml".into(),
@@ -106,10 +130,52 @@ impl Workbench {
             sample,
             busy: false,
             recovery: recovery::Dialog::default(),
+            automatic: automatic::Automatic::default(),
+            active_auto: None,
+            flight: None,
+            saved_by_job: false,
+            deploy_issue: None,
         })
+    }
+
+    fn draft(&self) -> Option<&Draft> {
+        self.sample
+            .as_ref()
+            .map(|sample| &sample.draft)
+            .or_else(|| self.flight.as_ref().map(|flight| &flight.draft))
+    }
+
+    fn draft_for_edit(&mut self) -> Option<&mut Draft> {
+        if let Some(sample) = self.sample.as_mut() {
+            return (!sample.recovery_blocked).then_some(&mut sample.draft);
+        }
+        self.flight.as_mut().map(|flight| &mut flight.draft)
+    }
+
+    fn changed_draft(&mut self) {
+        let has_drafts = self.draft_count() > 0;
+        if !self.busy {
+            self.status = if has_drafts {
+                "草稿未生效"
+            } else {
+                "没有待应用草稿"
+            }
+            .into();
+        }
+        self.automatic.edited(Instant::now(), has_drafts);
     }
     pub fn sample_mode(&self) -> bool {
         self.sample.is_some() || self.busy
+    }
+    fn clear_selection(&mut self) {
+        if self.busy {
+            return;
+        }
+        self.directory = None;
+        self.sample = None;
+        self.automatic.set_enabled(false, false);
+        self.recovery = recovery::Dialog::default();
+        self.status = "尚无可管理的输入法".into();
     }
     pub fn state(&self) -> TargetState {
         TargetState::inspect(self.directory.as_deref())
@@ -126,8 +192,7 @@ impl Workbench {
         }
     }
     pub fn preview(&self) -> String {
-        self.sample
-            .as_ref()
+        self.draft()
             .and_then(|s| s.plan.as_ref())
             .map(|p| {
                 p.preview()
@@ -145,9 +210,7 @@ impl Workbench {
             .unwrap_or_else(|| "尚无待应用的补丁".into())
     }
     pub fn draft_count(&self) -> i32 {
-        self.sample
-            .as_ref()
-            .map_or(0, |sample| sample.edits.len() as i32)
+        self.draft().map_or(0, |draft| draft.edits.len() as i32)
     }
     fn setting_for_edit(&self, id: &str) -> Option<(Scope, Field)> {
         if let Some(setting) = catalog::metadata(id) {
@@ -195,14 +258,14 @@ impl Workbench {
 
     fn edit_scoped(&mut self, scope: Scope, field: &Field, action: PatchEdit) {
         use rime_gui_core::config::ValueSource;
-        let Some(sample) = self.sample.as_mut() else {
+        let Some(draft) = self.draft_for_edit() else {
+            if self.sample.is_some() {
+                return;
+            }
             self.status = "请先选择并验证管理目标".into();
             return;
         };
-        if sample.recovery_blocked {
-            return;
-        }
-        let Some(base) = sample.baseline.as_ref() else {
+        let Some(base) = draft.baseline.as_ref() else {
             self.status = "请重新读取隔离配置后编辑".into();
             return;
         };
@@ -213,48 +276,45 @@ impl Workbench {
             (ValueSource::Inherited { .. } | ValueSource::Unset, PatchEdit::Inherit) => true,
             _ => false,
         };
-        let mut edits = sample.edits.clone();
+        let mut edits = draft.edits.clone();
         if unchanged {
             edits.remove(&key);
         } else {
             edits.insert(key, action);
         }
-        if edits == sample.edits {
+        if edits == draft.edits {
             return;
         }
-        match sample.install_drafts(edits) {
+        match draft.install(edits) {
             Ok(previous) => {
-                sample.undo.push(previous);
-                sample.redo.clear();
-                self.status = draft_status(&sample.edits).into();
+                draft.undo.push(previous);
+                draft.redo.clear();
+                self.changed_draft();
             }
             Err(error) => self.status = error,
         }
     }
 
     fn transfer_history(&mut self, redo: bool) {
-        let Some(sample) = self.sample.as_mut() else {
+        let Some(draft) = self.draft_for_edit() else {
             return;
         };
-        if sample.recovery_blocked {
-            return;
-        }
         let next = if redo {
-            sample.redo.last()
+            draft.redo.last()
         } else {
-            sample.undo.last()
+            draft.undo.last()
         };
         let Some(next) = next.cloned() else { return };
-        match sample.install_drafts(next) {
+        match draft.install(next) {
             Ok(previous) => {
                 if redo {
-                    sample.redo.pop();
-                    sample.undo.push(previous);
+                    draft.redo.pop();
+                    draft.undo.push(previous);
                 } else {
-                    sample.undo.pop();
-                    sample.redo.push(previous);
+                    draft.undo.pop();
+                    draft.redo.push(previous);
                 }
-                self.status = draft_status(&sample.edits).into();
+                self.changed_draft();
             }
             Err(error) => self.status = error,
         }
@@ -278,6 +338,10 @@ impl Workbench {
         }
     }
     pub fn deploy(&mut self, action: i32) {
+        self.deploy_with_cancel(action, None);
+    }
+
+    fn deploy_with_cancel(&mut self, action: i32, cancelled: Option<&AtomicBool>) {
         let Some(sample) = self.sample.as_mut() else {
             self.status = "请先选择并验证管理目标".into();
             return;
@@ -286,16 +350,20 @@ impl Workbench {
             return;
         }
         let result = (|| -> Result<(), String> {
-            let (compiler, identity) = sample_compiler()?;
             if action != 2 {
-                let plan = sample.plan.clone().ok_or("没有可用的配置计划")?;
+                let (compiler, identity) = sample_compiler()?;
+                let plan = sample.draft.plan.clone().ok_or("没有可用的配置计划")?;
                 let valid = plan
                     .try_compile(&compiler, &identity, &sample.sources)
                     .map_err(|e| e.to_string())?;
+                if cancelled.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                    return Err("写入前已取消自动部署，草稿保留".into());
+                }
                 sample
                     .deployments
                     .apply(&sample.store, valid)
                     .map_err(|error| sample.recover_failed_write(error.to_string()))?;
+                self.saved_by_job = true;
                 sample.recapture_saved()?;
             }
             if action != 1 {
@@ -305,10 +373,15 @@ impl Workbench {
                         DeploymentResult::Accepted
                     }
                 }
-                sample
+                let ticket = sample
                     .deployments
                     .request_saved(&sample.store, &sample.target, &mut Accepted)
                     .map_err(|e| e.to_string())?;
+                // 隔离样本只能确认请求，不具备真实前端的生效证据。
+                sample
+                    .deployments
+                    .complete(&ticket, DeploymentResult::Unknown);
+                self.deploy_issue = Some("自动部署已暂停 · 生效待确认");
             }
             Ok(())
         })();
@@ -320,7 +393,10 @@ impl Workbench {
                     "模拟请求已受理 · 生效待确认".into()
                 }
             }
-            Err(e) => e,
+            Err(e) => {
+                self.deploy_issue = Some("自动部署已暂停 · 请处理任务错误");
+                e
+            }
         };
         self.history.push(self.status.clone());
     }
@@ -330,6 +406,11 @@ impl Workbench {
             return;
         };
         let token = review.maintenance;
+        let completed = if review.importing {
+            "隔离配置已导入"
+        } else {
+            "隔离配置已回滚"
+        };
         let result = (|| -> Result<(), String> {
             let plan = review.plan.ok_or("当前版本无法恢复")?;
             let (compiler, identity) = sample_compiler()?;
@@ -344,6 +425,8 @@ impl Workbench {
         })();
         self.status = match result {
             Ok(()) => {
+                self.saved_by_job = true;
+                self.deploy_issue = Some("自动部署已暂停 · 生效待确认");
                 struct Unknown;
                 impl DeploymentAdapter for Unknown {
                     fn request(&mut self, _: &DeploymentTicket) -> DeploymentResult {
@@ -355,15 +438,18 @@ impl Workbench {
                         .deployments
                         .finish_maintenance(&sample.store, token, true, &mut Unknown);
                 match (sample.recapture_saved(), deployment) {
-                    (Ok(()), Ok(_)) => "隔离配置已回滚 · 模拟部署生效未知".into(),
-                    (Ok(()), Err(error)) => format!("隔离配置已回滚，部署请求失败：{error}"),
+                    (Ok(()), Ok(_)) => format!("{completed} · 模拟部署生效未知"),
+                    (Ok(()), Err(error)) => format!("{completed}，部署请求失败：{error}"),
                     (Err(error), _) => error,
                 }
             }
-            Err(error) => match sample.deployments.cancel_maintenance(token) {
-                Ok(()) => error,
-                Err(cancel) => format!("{error} · 维护暂停需处理：{cancel}"),
-            },
+            Err(error) => {
+                self.deploy_issue = Some("自动部署已暂停 · 请处理维护错误");
+                match sample.deployments.cancel_maintenance(token) {
+                    Ok(()) => error,
+                    Err(cancel) => format!("{error} · 维护暂停需处理：{cancel}"),
+                }
+            }
         };
         self.history.push(self.status.clone());
     }
@@ -394,19 +480,24 @@ impl Sample {
     }
 
     fn recapture_saved(&mut self) -> Result<(), String> {
-        self.edits.clear();
-        self.undo.clear();
-        self.redo.clear();
-        self.plan = None;
-        self.baseline = None;
+        self.draft = Draft::default();
         let fresh = ChangePlan::capture(&self.store, self.target.clone(), &names())
             .map_err(|error| format!("配置已保存，重新读取失败：{error}"))?;
-        self.baseline = Some(fresh.clone());
-        self.plan = Some(fresh);
+        self.draft = Draft::new(fresh);
         Ok(())
     }
+}
 
-    fn install_drafts(&mut self, edits: DraftEdits) -> Result<DraftEdits, String> {
+impl Draft {
+    fn new(plan: ChangePlan) -> Self {
+        Self {
+            baseline: Some(plan.clone()),
+            plan: Some(plan),
+            ..Self::default()
+        }
+    }
+
+    fn install(&mut self, edits: DraftEdits) -> Result<DraftEdits, String> {
         let mut plan = self.baseline.clone().ok_or("需要重新读取当前配置")?;
         for ((scope, path), action) in &edits {
             plan.edit(*scope, &field(path), action)
@@ -417,15 +508,75 @@ impl Sample {
     }
 }
 
-fn draft_status(edits: &DraftEdits) -> &'static str {
-    if edits.is_empty() {
-        "没有待应用草稿"
-    } else {
-        "草稿未生效"
+impl InFlightDraft {
+    fn rebase(&self, edits: &DraftEdits) -> DraftEdits {
+        use rime_gui_core::config::ValueSource;
+        let mut remaining = DraftEdits::new();
+        for (key, action) in edits {
+            if self.submitted.get(key) != Some(action) {
+                remaining.insert(key.clone(), action.clone());
+            }
+        }
+        for (scope, path) in self
+            .submitted
+            .keys()
+            .filter(|key| !edits.contains_key(*key))
+        {
+            // 写入期间恢复旧值时，原基线中的显式覆盖与继承状态都需要保留。
+            let original = self
+                .draft
+                .baseline
+                .as_ref()
+                .map(|baseline| baseline.inspect(*scope, &field(path), None).source);
+            let action = match original {
+                Some(ValueSource::Explicit { value, .. }) => PatchEdit::Set(value),
+                _ => PatchEdit::Inherit,
+            };
+            remaining.insert((*scope, path.clone()), action);
+        }
+        remaining
+    }
+
+    fn merge(self, sample: &mut Sample, saved: bool) -> Result<(), String> {
+        if saved {
+            let edits = self.rebase(&self.draft.edits);
+            let undo = self
+                .draft
+                .undo
+                .iter()
+                .map(|steps| self.rebase(steps))
+                .collect();
+            let redo = self
+                .draft
+                .redo
+                .iter()
+                .map(|steps| self.rebase(steps))
+                .collect();
+            if edits.is_empty() {
+                return Ok(());
+            }
+            if let Err(error) = sample.draft.install(edits.clone()) {
+                sample.draft.edits = edits;
+                return Err(format!("新草稿已保留，请重新读取配置：{error}"));
+            }
+            sample.draft.undo = undo;
+            sample.draft.redo = redo;
+        } else {
+            let mut previous = std::mem::take(&mut sample.draft.undo);
+            previous.extend(self.draft.undo);
+            sample.draft.baseline = self.draft.baseline;
+            sample.draft.plan = self.draft.plan;
+            sample.draft.edits = self.draft.edits;
+            sample.draft.undo = previous;
+            if sample.draft.edits != self.submitted || !self.draft.redo.is_empty() {
+                sample.draft.redo = self.draft.redo;
+            }
+        }
+        Ok(())
     }
 }
 
-use crate::{SettingRowData, WorkbenchWindow};
+use crate::{AboutComponentData, SettingRowData, WorkbenchWindow};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
@@ -463,11 +614,6 @@ fn row(
 fn render(window: &WorkbenchWindow, state: &Workbench) {
     window.set_selected_page(state.page);
     window.set_active_section(state.section);
-    if state.busy {
-        window.set_task_status(state.status.as_str().into());
-        window.set_deploy_enabled(false);
-        return;
-    }
     window.set_target_title(state.target_title().into());
     window.set_target_description(
         if state.sample_mode() {
@@ -484,30 +630,27 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             || state
                 .sample
                 .as_ref()
-                .is_some_and(|sample| sample.plan.is_none() || sample.recovery_blocked),
+                .is_some_and(|sample| sample.draft.plan.is_none() || sample.recovery_blocked),
     );
     window.set_draft_count(state.draft_count());
     window.set_preview_text(state.preview().into());
     window.set_task_status(state.status.as_str().into());
     window.set_history_text(state.history.join("\n").into());
+    window.set_auto_enabled(state.automatic.enabled);
+    window.set_auto_status(state.automatic.status(state.busy).into());
+    window.set_auto_available(
+        state.sample_mode()
+            && std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_some()
+            && std::env::var_os("RIME_GUI_TEST_ENGINE_VERSION").is_some(),
+    );
     render_recovery(window, state);
-    let can_apply = state
-        .sample
-        .as_ref()
-        .is_some_and(|sample| sample.plan.is_some() && !sample.recovery_blocked);
+    render_about(window, state);
+    let can_apply = state.sample.as_ref().is_some_and(|sample| {
+        sample.draft.plan.is_some() && !sample.recovery_blocked && state.recovery.review.is_none()
+    });
     window.set_deploy_enabled(can_apply);
-    window.set_can_undo(
-        state
-            .sample
-            .as_ref()
-            .is_some_and(|sample| !sample.undo.is_empty()),
-    );
-    window.set_can_redo(
-        state
-            .sample
-            .as_ref()
-            .is_some_and(|sample| !sample.redo.is_empty()),
-    );
+    window.set_can_undo(state.draft().is_some_and(|draft| !draft.undo.is_empty()));
+    window.set_can_redo(state.draft().is_some_and(|draft| !draft.redo.is_empty()));
     window.set_search_active(!state.query.is_empty());
     window.set_scope_index(match state.scope_filter {
         None => 0,
@@ -531,6 +674,48 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         true
     });
     window.set_rows(Rc::new(VecModel::from(rows)).into());
+}
+
+fn render_about(window: &WorkbenchWindow, state: &Workbench) {
+    let plan = state.draft().and_then(|draft| draft.plan.as_ref());
+    let target = plan.map(ChangePlan::target);
+    let frontend = target.map(|target| target.frontend);
+    let confirmed = state
+        .sample
+        .as_ref()
+        .and_then(|sample| sample.deployments.confirmed(&sample.target))
+        .or_else(|| {
+            state
+                .flight
+                .as_ref()
+                .and_then(|flight| flight.confirmed.as_ref())
+        });
+    let pending = state.draft_count() > 0
+        || state.busy
+        || state.sample.as_ref().is_some_and(|sample| {
+            sample.deployments.status(&sample.target)
+                != Some(rime_gui_core::deployment::DeploymentStatus::Confirmed)
+        });
+    let rows = about::components(frontend)
+        .into_iter()
+        .map(|row| AboutComponentData {
+            name: row.name.into(),
+            version: row.version.into(),
+            evidence: row.evidence.into(),
+            project: row.project,
+        })
+        .collect::<Vec<_>>();
+    window.set_about_components(Rc::new(VecModel::from(rows)).into());
+    window.set_about_version_summary(about::version_summary(frontend).into());
+    window.set_about_tool_shortcuts(about::tool_shortcuts().into());
+    window.set_about_input_shortcuts(
+        target
+            .map_or_else(
+                || "尚无已验证目标，输入法快捷键生效待确认。".into(),
+                |target| about::input_shortcuts(target, confirmed, pending),
+            )
+            .into(),
+    );
 }
 
 fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
@@ -579,6 +764,14 @@ fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
         .as_ref()
         .is_some_and(|sample| !sample.recovery_blocked);
     window.set_can_backup(available);
+    window.set_can_export_package(available);
+    window.set_can_import_package(available);
+    window.set_importing_recovery(
+        dialog
+            .review
+            .as_ref()
+            .is_some_and(|review| review.importing),
+    );
     window.set_can_review_recovery(available && selected.is_some());
     window.set_can_confirm_recovery(
         available
@@ -698,15 +891,19 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
         if row.id == "grammar/language" {
             row.depth = 2;
         }
-        let Some(sample) = state.sample.as_ref() else {
+        let Some(draft) = state.draft() else {
             continue;
         };
-        let Some(plan) = sample.plan.as_ref() else {
+        let Some(plan) = draft.plan.as_ref() else {
             row.editable = false;
             row.status = "只读 · 需重读".into();
             continue;
         };
-        if sample.recovery_blocked {
+        if state
+            .sample
+            .as_ref()
+            .is_some_and(|sample| sample.recovery_blocked)
+        {
             row.editable = false;
         }
         let setting = catalog::metadata(&row.id);
@@ -723,9 +920,7 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
         if scope == Scope::Frontend && !row.editable {
             continue;
         }
-        let source = plan
-            .inspect(scope, &field, sample.deployments.confirmed(&sample.target))
-            .source;
+        let source = plan.inspect(scope, &field, None).source;
         let value = match source {
             ValueSource::Explicit { value, .. } => {
                 row.can_inherit = row.editable && scope == Scope::Schema && field.inherits_global;
@@ -777,6 +972,8 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
                 ConfigValue::String(s) => row.value = s.as_str().into(),
                 ConfigValue::EmptyList => row.value = "[]".into(),
                 ConfigValue::EmptyMap => row.value = "{}".into(),
+                ConfigValue::List(items) => row.value = format!("{} 项", items.len()).into(),
+                ConfigValue::Map(items) => row.value = format!("{} 个键", items.len()).into(),
             }
             if row.kind == "enum" {
                 let index = setting
@@ -793,7 +990,7 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
                 row.option_index = index.map_or(-1, |index| index as i32);
             }
         }
-        if sample.edits.contains_key(&(scope, field.path)) {
+        if draft.edits.contains_key(&(scope, field.path)) {
             row.status = "待修改".into();
         }
     }
@@ -808,6 +1005,25 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         _ => 0,
     });
     render(window, &state.borrow());
+    window.on_about_project_url(|id| about::project_url(id).unwrap_or_default().into());
+    window.on_about_refresh({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move || {
+            if let Some(window) = weak.upgrade() {
+                render_about(&window, &shared.borrow());
+            }
+        }
+    });
+    window.on_auto_wake({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move || {
+            let weak = weak.clone();
+            let shared = shared.clone();
+            slint::Timer::single_shot(Duration::ZERO, move || arm_automatic(weak, shared));
+        }
+    });
     macro_rules! handler {
         ($method:ident, $action:expr) => {{
             let weak = window.as_weak();
@@ -815,9 +1031,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
             window.$method(move |value| {
                 let mut state = shared.borrow_mut();
                 ($action)(&mut state, value);
-                if let Some(window) = weak.upgrade() {
-                    render(&window, &state);
-                }
+                drop(state);
+                refresh_and_schedule(&weak, &shared);
             });
         }};
     }
@@ -851,12 +1066,28 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
             };
         }
     });
+    handler!(on_auto_set, |s: &mut Workbench, enabled: bool| {
+        if enabled
+            && (!s.sample_mode()
+                || std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_none()
+                || std::env::var_os("RIME_GUI_TEST_ENGINE_VERSION").is_none())
+        {
+            return;
+        }
+        s.automatic.set_enabled(enabled, s.draft_count() > 0);
+        if !enabled && let Some(flag) = &s.active_auto {
+            flag.store(true, Ordering::Release);
+        }
+    });
     handler!(
         on_recovery_action,
         |s: &mut Workbench, action: slint::SharedString| {
             let Some(sample) = s.sample.as_mut() else {
                 return;
             };
+            if action == "review" || action == "import" {
+                s.automatic.deadline = None;
+            }
             let dialog = &mut s.recovery;
             let result = match action.as_str() {
                 "open" | "refresh" => dialog.refresh(sample).map(|_| String::new()),
@@ -886,6 +1117,48 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
             }
         }
     });
+    window.on_recovery_package({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move |path, policy, importing| {
+            let mut state = shared.borrow_mut();
+            let Workbench {
+                sample,
+                recovery,
+                automatic,
+                ..
+            } = &mut *state;
+            let Some(sample) = sample.as_mut().filter(|sample| !sample.recovery_blocked) else {
+                return;
+            };
+            let path = std::path::Path::new(path.as_str());
+            let result = if importing {
+                automatic.deadline = None;
+                recovery
+                    .import_package(sample, path, policy == 1)
+                    .map(|()| "配置包差异已生成".into())
+            } else {
+                let version = recovery
+                    .selection
+                    .and_then(|index| recovery.versions.get(index));
+                let revision = if policy == 1 {
+                    version.map(|version| version.id.as_str())
+                } else {
+                    None
+                };
+                recovery::export_package(sample, path, revision).map(|omitted| {
+                    if omitted.is_empty() {
+                        "已导出已保存配置".into()
+                    } else {
+                        format!("已导出已保存配置 · 省略 {}", omitted.join("、"))
+                    }
+                })
+            };
+            recovery.status = result.unwrap_or_else(|error| error);
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
+        }
+    });
     window.on_recovery_confirm({
         let weak = window.as_weak();
         let shared = state.clone();
@@ -905,7 +1178,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
                 }
                 state.recovery.review.take().unwrap()
             };
-            start_job(&weak, &shared, move |job| job.restore(review));
+            start_job(&weak, &shared, true, move |job| job.restore(review));
         }
     });
     handler!(
@@ -920,9 +1193,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         move || {
             let mut state = shared.borrow_mut();
             state.transfer_history(false);
-            if let Some(window) = weak.upgrade() {
-                render(&window, &state);
-            }
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
         }
     });
     window.on_draft_redo({
@@ -931,16 +1203,15 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         move || {
             let mut state = shared.borrow_mut();
             state.transfer_history(true);
-            if let Some(window) = weak.upgrade() {
-                render(&window, &state);
-            }
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
         }
     });
     {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_deploy(move |action| {
-            start_job(&weak, &shared, move |job| job.deploy(action));
+            start_job(&weak, &shared, action != 2, move |job| job.deploy(action));
         });
     }
     handler!(
@@ -957,9 +1228,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         window.on_change_number(move |id, value| {
             let mut state = shared.borrow_mut();
             state.edit(&id, ConfigValue::Integer(value.into()));
-            if let Some(w) = weak.upgrade() {
-                render(&w, &state);
-            }
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
         });
     }
     {
@@ -968,9 +1238,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         window.on_change_bool(move |id, value| {
             let mut state = shared.borrow_mut();
             state.edit(&id, ConfigValue::Bool(value));
-            if let Some(w) = weak.upgrade() {
-                render(&w, &state);
-            }
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
         });
     }
     {
@@ -979,9 +1248,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         window.on_select_option(move |id, value| {
             let mut state = shared.borrow_mut();
             state.choose_option(&id, value);
-            if let Some(w) = weak.upgrade() {
-                render(&w, &state);
-            }
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
         });
     }
     {
@@ -990,9 +1258,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         window.on_edit_text(move |id, value| {
             let mut state = shared.borrow_mut();
             state.edit(&id, ConfigValue::String(value.to_string()));
-            if let Some(w) = weak.upgrade() {
-                render(&w, &state);
-            }
+            drop(state);
+            refresh_and_schedule(&weak, &shared);
         });
     }
     {
@@ -1039,12 +1306,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let shared = state.clone();
         window.on_clear_selection(move || {
             let mut s = shared.borrow_mut();
-            if s.busy {
-                return;
-            }
-            s.directory = None;
-            s.sample = None;
-            s.status = "尚无可管理的输入法".into();
+            s.clear_selection();
             if let Some(w) = weak.upgrade() {
                 render(&w, &s);
             }
@@ -1064,8 +1326,18 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
                         }
                         Err(error) => format!("配置事务待恢复：{error}"),
                     };
-                } else if sample.plan.is_none() {
-                    state.status = match sample.recapture_saved() {
+                } else if sample.draft.plan.is_none() {
+                    let edits = sample.draft.edits.clone();
+                    let result =
+                        ChangePlan::capture(&sample.store, sample.target.clone(), &names())
+                            .map_err(|error| error.to_string())
+                            .and_then(|plan| {
+                                let mut fresh = Draft::new(plan);
+                                fresh.install(edits)?;
+                                sample.draft = fresh;
+                                Ok(())
+                            });
+                    state.status = match result {
                         Ok(()) => "已重新读取隔离配置".into(),
                         Err(error) => error,
                     };
@@ -1078,32 +1350,89 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
     }
 }
 
+fn refresh_and_schedule(weak: &slint::Weak<WorkbenchWindow>, shared: &Rc<RefCell<Workbench>>) {
+    if let Some(window) = weak.upgrade() {
+        render(&window, &shared.borrow());
+        arm_automatic(weak.clone(), shared.clone());
+    }
+}
+
+fn arm_automatic(weak: slint::Weak<WorkbenchWindow>, shared: Rc<RefCell<Workbench>>) {
+    if !weak
+        .upgrade()
+        .is_some_and(|window| window.get_automatic_input_idle())
+    {
+        return;
+    }
+    let delay = {
+        let mut state = shared.borrow_mut();
+        let Some(deadline) = state.automatic.deadline else {
+            return;
+        };
+        if state.automatic.wake_pending || state.busy {
+            return;
+        }
+        state.automatic.wake_pending = true;
+        deadline
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(1))
+    };
+    slint::Timer::single_shot(delay, move || {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let should_start = {
+            let mut state = shared.borrow_mut();
+            state.automatic.wake_pending = false;
+            !state.busy
+                && state.draft_count() > 0
+                && state.recovery.review.is_none()
+                && state
+                    .automatic
+                    .deadline
+                    .is_some_and(|deadline| Instant::now() >= deadline)
+                && window.get_automatic_input_idle()
+        };
+        if should_start {
+            let cancel = Arc::new(AtomicBool::new(false));
+            shared.borrow_mut().active_auto = Some(cancel.clone());
+            start_job(&weak, &shared, true, move |job| {
+                job.deploy_with_cancel(0, Some(&cancel))
+            });
+        } else {
+            arm_automatic(weak, shared);
+        }
+    });
+}
+
 fn start_job(
     weak: &slint::Weak<WorkbenchWindow>,
     shared: &Rc<RefCell<Workbench>>,
+    consumes_draft: bool,
     run: impl FnOnce(&mut Workbench) + Send + 'static,
 ) {
     let mut state = shared.borrow_mut();
-    if state.busy {
+    if state.busy || state.recovery.review.is_some() {
         return;
     }
     let Some(sample) = state.sample.take() else {
         return;
     };
+    if consumes_draft {
+        state.automatic.deadline = None;
+    }
+    let mut draft = sample.draft.clone();
+    draft.undo.clear();
+    draft.redo.clear();
+    state.flight = Some(InFlightDraft {
+        submitted: draft.edits.clone(),
+        draft,
+        confirmed: sample.deployments.confirmed(&sample.target).cloned(),
+    });
     state.busy = true;
     state.status = "正在校验隔离配置…".into();
     if let Some(window) = weak.upgrade() {
-        window.set_task_status(state.status.as_str().into());
-        window.set_deploy_enabled(false);
-        render_recovery(&window, &state);
-        let rows = window.get_rows();
-        let mut frozen = Vec::new();
-        use slint::Model;
-        for mut row in rows.iter() {
-            row.editable = false;
-            frozen.push(row);
-        }
-        window.set_rows(Rc::new(VecModel::from(frozen)).into());
+        render(&window, &state);
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -1122,10 +1451,22 @@ fn poll_job(
 ) {
     slint::Timer::single_shot(Duration::from_millis(20), move || {
         match receiver.try_recv() {
-            Ok(job) => {
+            Ok(mut job) => {
                 let mut current = state.borrow_mut();
+                if let (Some(flight), Some(sample)) = (current.flight.take(), job.sample.as_mut())
+                    && let Err(error) = flight.merge(sample, job.saved_by_job)
+                {
+                    job.status = error;
+                    job.deploy_issue = Some("自动部署已暂停 · 新草稿需要重新读取");
+                }
                 current.sample = job.sample;
                 current.busy = false;
+                current.active_auto = None;
+                if let Some(issue) = job.deploy_issue {
+                    current.automatic.pause(issue);
+                } else if job.saved_by_job {
+                    current.automatic.paused = None;
+                }
                 current.status = job.status;
                 current.history.extend(job.history);
                 let Workbench {
@@ -1142,14 +1483,15 @@ fn poll_job(
                         .err()
                         .unwrap_or_else(|| status.clone());
                 }
-                if let Some(window) = window.upgrade() {
-                    render(&window, &current);
-                }
+                drop(current);
+                refresh_and_schedule(&window, &state);
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => poll_job(receiver, window, state),
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 let mut current = state.borrow_mut();
                 current.busy = false;
+                current.active_auto = None;
+                current.automatic.pause("自动部署已暂停 · 任务中止");
                 current.status = "隔离配置任务已中止".into();
                 if let Some(window) = window.upgrade() {
                     render(&window, &current);
@@ -1238,6 +1580,90 @@ mod tests {
         assert!(state.preview().contains("page_size"));
         state.transfer_history(true);
         assert_eq!(state.draft_count(), 1);
+    }
+
+    #[test]
+    fn clearing_the_management_target_cancels_the_waiting_auto_submission() {
+        let mut state = Workbench::new(None, true).unwrap();
+        state.automatic.set_enabled(true, false);
+        state.edit("menu/page_size", ConfigValue::Integer(7));
+        assert!(state.automatic.deadline.is_some());
+        state.clear_selection();
+        assert!(state.automatic.deadline.is_none());
+        assert!(!state.automatic.enabled && state.sample.is_none());
+    }
+
+    #[test]
+    fn saving_older_revision_keeps_new_drafts_and_explicit_reversion() {
+        if std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_none() {
+            return;
+        }
+        let mut workspace = Workbench::new(None, true).unwrap();
+        workspace.candidate_scope = Scope::Global;
+        workspace.edit("menu/page_size", ConfigValue::Integer(7));
+        let sample = workspace.sample.take().unwrap();
+        let mut draft = sample.draft.clone();
+        draft.undo.clear();
+        let mut flight = InFlightDraft {
+            submitted: draft.edits.clone(),
+            draft,
+            confirmed: None,
+        };
+        workspace.busy = true;
+        workspace.flight = Some(flight);
+        workspace.edit("menu/page_size", ConfigValue::Integer(5));
+        workspace.edit("menu/cycle", ConfigValue::Bool(false));
+        flight = workspace.flight.take().unwrap();
+
+        let mut worker = Workbench::new(None, false).unwrap();
+        worker.sample = Some(sample);
+        worker.deploy(1);
+        assert!(worker.saved_by_job);
+        let mut sample = worker.sample.take().unwrap();
+        flight.merge(&mut sample, true).unwrap();
+        workspace.sample = Some(sample);
+        workspace.busy = false;
+        assert_eq!(workspace.draft_count(), 2);
+        assert!(workspace.preview().contains("menu/page_size: 5"));
+        assert!(workspace.preview().contains("menu/page_down_cycle"));
+        workspace.transfer_history(false);
+        assert_eq!(workspace.draft_count(), 1);
+        assert!(workspace.preview().contains("menu/page_size: 5"));
+    }
+
+    #[test]
+    fn package_merges_through_isolated_transaction_and_keeps_learning_data() {
+        if std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_none() {
+            return;
+        }
+        let outbound = tempfile::tempdir().unwrap();
+        let path = outbound.path().join("sample.rime-config.json");
+        let mut source = Workbench::new(None, true).unwrap();
+        source.edit("menu/page_size", ConfigValue::Integer(7));
+        source.deploy(1);
+        assert!(source.saved_by_job);
+        recovery::export_package(source.sample.as_ref().unwrap(), &path, None).unwrap();
+
+        let mut target = Workbench::new(None, true).unwrap();
+        let sample = target.sample.as_mut().unwrap();
+        let userdb = sample.store.root().join("synthetic.userdb");
+        std::fs::write(&userdb, b"learning").unwrap();
+        target
+            .recovery
+            .import_package(sample, &path, false)
+            .unwrap();
+        assert!(!sample.store.root().join(NAMES[1]).exists());
+        let review = target.recovery.review.take().unwrap();
+        target.restore(review);
+        assert_eq!(target.status, "隔离配置已导入 · 模拟部署生效未知");
+        let sample = target.sample.as_ref().unwrap();
+        assert!(sample.store.initial().unwrap().unwrap().files[NAMES[1]].is_none());
+        assert!(
+            std::fs::read_to_string(sample.store.root().join(NAMES[1]))
+                .unwrap()
+                .contains("menu/page_size\": 7")
+        );
+        assert_eq!(std::fs::read(&userdb).unwrap(), b"learning");
     }
 
     #[test]
@@ -1337,8 +1763,7 @@ mod tests {
         sample.sources.insert("synthetic.schema.yaml".into(),
             "schema:\n  schema_id: synthetic\n  name: Workbench\nmenu:\n  __include: default:/menu\n".into());
         let initial = ChangePlan::capture(&sample.store, sample.target.clone(), &names()).unwrap();
-        sample.baseline = Some(initial.clone());
-        sample.plan = Some(initial.clone());
+        sample.draft = Draft::new(initial.clone());
         let validated = initial
             .try_compile(&compiler, &identity, &sample.sources)
             .unwrap();
@@ -1372,7 +1797,7 @@ mod tests {
 
         let sample = state.sample.as_ref().unwrap();
         let field = field("menu/page_size");
-        let plan = sample.plan.as_ref().unwrap();
+        let plan = sample.draft.plan.as_ref().unwrap();
         let inspected = plan.inspect(
             Scope::Schema,
             &field,

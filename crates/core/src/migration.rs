@@ -101,6 +101,8 @@ fn portable(path: &str, value: &ConfigValue) -> bool {
                 && !drive
                 && !text.split(['/', '\\']).any(|part| part == "..")
         }
+        ConfigValue::List(items) => items.iter().all(|item| portable(path, item)),
+        ConfigValue::Map(items) => items.iter().all(|(key, item)| portable(key, item)),
         _ => true,
     }
 }

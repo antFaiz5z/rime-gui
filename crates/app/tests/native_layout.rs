@@ -78,11 +78,11 @@ fn check_keyboard_routing(window: &WorkbenchWindow) {
 
     click(window, 28.0, height - 62.0);
     assert!(window.get_dialog_open(), "设置入口应打开弹窗");
-    click(window, width / 2.0 + 193.0, height / 2.0 + 104.0);
+    click(window, width / 2.0 + 193.0, height / 2.0 + 126.0);
     assert!(!window.get_dialog_open(), "设置保存应关闭弹窗");
     key(window, Key::Return);
     assert!(window.get_dialog_open(), "关闭设置后焦点应返回原入口");
-    click(window, width / 2.0 + 193.0, height / 2.0 + 104.0);
+    click(window, width / 2.0 + 193.0, height / 2.0 + 126.0);
     assert!(!window.get_dialog_open());
     println!("Native synthetic keys reached the test field and returned focus to Settings");
 }
@@ -236,6 +236,36 @@ fn check_recovery_preview(window: &WorkbenchWindow) {
     println!("Native saved-config backup and click-away recovery preview passed");
 }
 
+fn check_about_roundtrip(window: &WorkbenchWindow, directory: &std::path::Path) {
+    let physical = window.window().size();
+    let scale = window.window().scale_factor();
+    let width = physical.width as f32 / scale;
+    let height = physical.height as f32 / scale;
+    let left = width / 2.0 - 250.0;
+    let top = height / 2.0 - 160.0;
+    let theme = window.get_theme_preference();
+    click(window, 28.0, height - 62.0);
+    click(window, left + 110.0, top + 80.0);
+    key(window, Key::UpArrow);
+    key(window, Key::Return);
+    let draft = window.get_settings_theme_draft();
+    // 设置中的主题暂存，以及跳到关于后返回的路径都走实际控件。
+    click(window, left + 110.0, top + 180.0);
+    assert!(window.get_about_open(), "关于松烟墨应打开");
+    assert!(window.get_about_components().row_count() > 5);
+    assert!(window.get_about_input_shortcuts().contains("生效待确认"));
+    save_snapshot(window, directory.join("layout-about.ppm"));
+    key(window, Key::Escape);
+    assert!(
+        !window.get_about_open() && window.get_dialog_open(),
+        "Esc 返回设置"
+    );
+    assert_eq!(window.get_settings_theme_draft(), draft);
+    click(window, 28.0, 65.0);
+    assert_eq!(window.get_theme_preference(), theme);
+    println!("Native About, pending shortcut evidence and settings roundtrip passed");
+}
+
 fn main() {
     let Some(directory) = std::env::var_os("M2_LAYOUT_EVIDENCE") else {
         println!("Native layout checks require M2_LAYOUT_EVIDENCE and an active desktop session");
@@ -277,6 +307,8 @@ fn main() {
         .collect();
     let has_deployer = std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_some()
         && std::env::var_os("RIME_GUI_TEST_ENGINE_VERSION").is_some();
+    let check_auto = has_deployer && std::env::var_os("M3_VALIDATE_AUTOMATIC").is_some();
+    let auto_start = std::cell::Cell::new(None::<std::time::Instant>);
     let step = Rc::new(RefCell::new((0usize, false)));
     let timer = slint::Timer::default();
     let weak = window.as_weak();
@@ -291,15 +323,47 @@ fn main() {
                 check_workbench_controls(&window);
                 check_catalog_navigation(&window);
                 check_recovery_preview(&window);
-                window.invoke_deploy(0);
-                assert!(!window.get_deploy_enabled());
-                assert!(window.get_task_status().contains("正在校验"));
+                check_about_roundtrip(&window, &directory);
+                if check_auto {
+                    assert!(!window.get_auto_enabled());
+                    window.invoke_auto_set(true);
+                    assert!(window.get_auto_status().contains("开启前已有"));
+                    while window.get_draft_count() > 0 && window.get_can_undo() {
+                        window.invoke_draft_undo();
+                    }
+                    assert_eq!(window.get_draft_count(), 0);
+                    window.set_window_active(true);
+                    window.invoke_change_number("menu/page_size".into(), 6);
+                    window.invoke_change_number("menu/page_size".into(), 7);
+                    assert!(window.get_auto_status().contains("等待合并"));
+                    auto_start.set(Some(std::time::Instant::now()));
+                } else {
+                    window.invoke_deploy(0);
+                    assert!(!window.get_deploy_enabled());
+                    assert!(window.get_task_status().contains("正在校验"));
+                }
                 window.invoke_navigate(0);
                 assert_eq!(window.get_selected_page(), 0);
                 cursor.1 = true;
                 return;
             }
             if !window.get_deploy_enabled() {
+                return;
+            }
+            if let Some(start) = auto_start.get() {
+                if !window.get_task_status().contains("模拟请求") {
+                    assert!(start.elapsed() < Duration::from_secs(8), "自动部署没有从合并等待进入部署");
+                    return;
+                }
+                assert!(start.elapsed() >= Duration::from_secs(2));
+                assert!(window.get_auto_status().contains("已暂停"));
+                assert_eq!(window.get_draft_count(), 0);
+                window.invoke_change_number("menu/page_size".into(), 8);
+                assert_eq!(window.get_draft_count(), 1);
+                assert!(window.get_auto_status().contains("已暂停"));
+                assert!(window.get_deploy_enabled());
+                println!("Native two-second automatic deployment, pending state and manual retry passed");
+                slint::quit_event_loop().unwrap();
                 return;
             }
             if has_deployer {

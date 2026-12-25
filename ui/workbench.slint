@@ -1,10 +1,12 @@
 import { Button, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Glyph, WorkbenchButton } from "visual-controls.slint";
-import { SettingRowData, SettingsTree, InspectorContent, ListEditor, VisualChoice } from "config-components.slint";
+import { SettingRowData, SettingsTree, InspectorContent, ListEditor, VisualChoice, VisualSwitch } from "config-components.slint";
 import { BackupPanel } from "backup-components.slint";
+import { AboutComponentData, AboutPanel } from "about-components.slint";
 
 export { SettingRowData }
+export { AboutComponentData }
 
 component NavEntry inherits Rectangle {
     in property <image> icon;
@@ -67,6 +69,7 @@ component WorkbenchInput inherits Rectangle {
     in property <string> label;
     in property <bool> active: true;
     in property <bool> test;
+    out property <bool> editing: input.has-focus;
     callback accepted();
     forward-focus: input;
     height: test ? 25px : 27px;
@@ -122,6 +125,12 @@ component WorkbenchInput inherits Rectangle {
     }
 }
 
+component CommandLayout inherits FocusScope {
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    VerticalLayout { width: parent.width; height: parent.height; spacing: 0; @children }
+}
+
 export component WorkbenchWindow inherits Window {
     title: "松烟墨（rime-gui）";
     default-font-size: 13px;
@@ -158,6 +167,16 @@ export component WorkbenchWindow inherits Window {
     in-out property <bool> inspector-open: true;
     in property <string> task-status;
     in property <bool> deploy-enabled;
+    in property <bool> auto-enabled;
+    in property <bool> auto-available;
+    in property <string> auto-status;
+    in property <bool> window-active;
+    out property <bool> automatic-input-idle: root.window-active && root.modal-kind == 0
+        && !field-search.editing && !test-input.editing && !root.field-editing;
+    in property <[AboutComponentData]> about-components;
+    in property <string> about-input-shortcuts;
+    in property <string> about-tool-shortcuts;
+    in property <string> about-version-summary;
     in property <string> history-text;
     in property <[string]> versions;
     in property <int> selected-version: -1;
@@ -169,6 +188,12 @@ export component WorkbenchWindow inherits Window {
     in property <bool> can-backup;
     in property <bool> can-review-recovery;
     in property <bool> can-confirm-recovery;
+    in property <bool> importing-recovery;
+    in property <bool> can-export-package;
+    in property <bool> can-import-package;
+    in-out property <string> package-path;
+    in-out property <int> import-conflict-policy;
+    in-out property <bool> export-selected-version;
     in-out property <int> theme-preference;
     in-out property <string> list-value;
     in property <string> list-title;
@@ -177,6 +202,8 @@ export component WorkbenchWindow inherits Window {
     out property <bool> inspector-panel-visible: !root.is-compact && root.inspector-open;
     in-out property <string> test-text;
     out property <bool> dialog-open: root.modal-kind != 0;
+    out property <bool> about-open: root.modal-kind == 5;
+    out property <int> settings-theme-draft: root.theme-draft;
 
     callback navigate(int);
     callback section(int);
@@ -187,8 +214,13 @@ export component WorkbenchWindow inherits Window {
     callback draft-undo();
     callback draft-redo();
     callback recovery-action(string);
+    callback recovery-package(string, int, bool);
     callback recovery-select(int);
     callback recovery-confirm();
+    callback auto-set(bool);
+    callback auto-wake();
+    callback about-project-url(int) -> string;
+    callback about-refresh();
     callback retry();
     callback clear-selection();
     callback deploy(int);
@@ -204,6 +236,11 @@ export component WorkbenchWindow inherits Window {
     in-out property <bool> drawer-requested: false;
     property <int> modal-kind;
     property <int> theme-draft;
+    property <bool> auto-draft;
+    property <bool> field-editing;
+    property <int> about-tab;
+    property <bool> about-copy-text;
+    property <string> about-status;
     property <int> deployment-action;
     property <int> highlighted-action;
     property <bool> test-expanded: true;
@@ -243,9 +280,20 @@ export component WorkbenchWindow inherits Window {
 
     function close-modal() {
         let closed = root.modal-kind;
+        if (closed == 5) {
+            root.modal-kind = 3;
+            about-entry.focus();
+            return;
+        }
         root.modal-kind = 0;
         if (closed == 1) { history-entry.focus(); }
-        if (closed == 2) { root.recovery-action("close"); backup-entry.focus(); }
+        if (closed == 2) {
+            root.recovery-action("close");
+            root.package-path = "";
+            root.import-conflict-policy = 0;
+            root.export-selected-version = false;
+            backup-entry.focus();
+        }
         if (closed == 3) { settings-entry.focus(); }
         if (closed == 4) { field-search.focus(); }
     }
@@ -254,10 +302,32 @@ export component WorkbenchWindow inherits Window {
         Palette.color-scheme = root.theme-preference == 1 ? ColorScheme.light :
             root.theme-preference == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
+    changed automatic-input-idle => {
+        if root.automatic-input-idle { root.auto-wake(); }
+    }
 
-    full := VerticalLayout {
+    full := CommandLayout {
         x: 0; y: 0; width: root.width; height: root.height;
-        spacing: 0;
+        key-pressed(event) => {
+            if root.modal-kind == 0 {
+                let command = Platform.os == OperatingSystemType.macos ? event.modifiers.meta : event.modifiers.control;
+                if command && !event.modifiers.alt {
+                    if event.text == "k" { field-search.focus(); return accept; }
+                    if event.text == "i" { inspector-toggle.clicked(); return accept; }
+                    if !root.field-editing && !field-search.editing && !test-input.editing {
+                        if (event.text == "z" || event.text == "Z") && event.modifiers.shift && root.can-redo {
+                            root.draft-redo(); return accept;
+                        }
+                        if event.text == "y" && root.can-redo { root.draft-redo(); return accept; }
+                        if event.text == "z" && root.can-undo { root.draft-undo(); return accept; }
+                    }
+                }
+                if event.text == Key.Escape && root.inspector-drawer-visible {
+                    root.close-inspector-drawer(); return accept;
+                }
+            }
+            reject
+        }
 
         Rectangle {
             height: 40px;
@@ -327,22 +397,29 @@ export component WorkbenchWindow inherits Window {
                         font-size: 12px;
                     }
                 }
+                if root.auto-enabled : Text {
+                    max-width: root.is-compact ? 126px : 190px;
+                    text: root.auto-status;
+                    overflow: elide;
+                    color: Theme.muted; vertical-alignment: center; font-size: 12px;
+                }
                 HorizontalLayout {
                     spacing: 7px;
                     split-deploy := Rectangle {
-                        width: root.deployment-action == 1 ? 125px : root.deployment-action == 0 && root.draft-count > 0 ? 142px : 113px;
+                        width: root.deployment-action == 1 ? 125px : root.deployment-action == 0 && root.draft-count > 0 ? 142px : root.auto-enabled ? 139px : 113px;
                         height: 27px;
                         border-radius: Theme.radius;
                         clip: true;
                         property <string> action-label: root.deployment-action == 1 ? "仅应用更改" :
-                            root.deployment-action == 2 ? "重新部署" :
-                            root.draft-count > 0 ? "应用并部署 (" + root.draft-count + ")" : "重新部署";
+                            root.deployment-action == 2 ? (root.auto-enabled ? "手动重新部署" : "重新部署") :
+                            root.draft-count > 0 ? "应用并部署 (" + root.draft-count + ")" :
+                            root.auto-enabled ? "手动重新部署" : "重新部署";
                         HorizontalLayout {
                             deploy-primary := WorkbenchButton {
                                 label: split-deploy.action-label;
                                 icon: @image-url("icons/refresh.svg");
                                 show-icon: true; icon-size: 14px;
-                                emphasized: true; split: true;
+                                emphasized: !root.auto-enabled; split: true;
                                 active: root.deploy-enabled && root.modal-kind == 0;
                                 opacity: root.deploy-enabled ? 1 : 0.48;
                                 clicked => { root.deploy(root.draft-count == 0 && root.deployment-action == 0 ? 2 : root.deployment-action); }
@@ -352,7 +429,7 @@ export component WorkbenchWindow inherits Window {
                                 label: "部署选项";
                                 icon: @image-url("icons/down.svg");
                                 show-icon: true; icon-only: true; icon-size: 13px;
-                                emphasized: true; split: true;
+                                emphasized: !root.auto-enabled; split: true;
                                 active: root.modal-kind == 0;
                                 clicked => {
                                     root.highlighted-action = root.deployment-action;
@@ -503,6 +580,7 @@ export component WorkbenchWindow inherits Window {
                         active: root.modal-kind == 0; compact: root.short-rail; utility: true;
                         clicked => {
                             root.theme-draft = root.theme-preference;
+                            root.auto-draft = root.auto-enabled;
                             root.modal-kind = 3;
                             theme-select.focus();
                         }
@@ -599,6 +677,7 @@ export component WorkbenchWindow inherits Window {
                     vertical-stretch: 1;
                     rows: root.rows;
                     interactive: root.modal-kind == 0;
+                    field-editing(active) => { root.field-editing = active; }
                     toggle(id) => { root.toggle-group(id); }
                     change-number(id, value) => { root.change-number(id, value); }
                     change-bool(id, value) => { root.change-bool(id, value); }
@@ -743,11 +822,20 @@ export component WorkbenchWindow inherits Window {
         }
     }
 
-    modal := Rectangle {
+    modal := FocusScope {
         visible: root.modal-kind > 0;
-        background: #12151d55;
         width: root.width;
         height: root.height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.modal-kind > 0 {
+                root.close-modal();
+                return accept;
+            }
+            reject
+        }
+        Rectangle { width: parent.width; height: parent.height; background: #12151d55; }
         TouchArea {
             enabled: root.modal-kind > 0;
             clicked => { root.close-modal(); }
@@ -755,8 +843,8 @@ export component WorkbenchWindow inherits Window {
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(500px, root.width * 0.9);
-            height: root.modal-kind == 4 ? 328px : root.modal-kind == 2 ? 390px : root.modal-kind == 1 ? 310px : 274px;
+            width: root.modal-kind == 5 ? min(590px, root.width * 0.92) : min(500px, root.width * 0.9);
+            height: root.modal-kind == 5 ? min(640px, root.height * 0.88) : root.modal-kind == 4 ? 328px : root.modal-kind == 2 ? 414px : root.modal-kind == 1 ? 310px : 320px;
             border-radius: 10px;
             background: Theme.surface-raised;
             border-width: 1px; border-color: Theme.strong-border;
@@ -791,9 +879,17 @@ export component WorkbenchWindow inherits Window {
                 can-backup: root.can-backup;
                 can-restore: root.can-review-recovery;
                 can-confirm: root.can-confirm-recovery;
+                can-import: root.can-import-package;
+                can-export: root.can-export-package;
+                importing: root.importing-recovery;
+                package-path <=> root.package-path;
+                conflict-policy <=> root.import-conflict-policy;
+                export-selected <=> root.export-selected-version;
                 preview-open: root.recovery-preview-open;
                 has-drafts: root.draft-count > 0;
                 create-backup => { root.recovery-action("backup"); }
+                import-config => { root.recovery-package(root.package-path, root.import-conflict-policy, true); }
+                export-config => { root.recovery-package(root.package-path, root.export-selected-version ? 1 : 0, false); }
                 select-version(index) => { root.recovery-select(index); }
                 preview-restore => { root.recovery-action("review"); }
                 confirm-restore => { root.recovery-confirm(); }
@@ -813,6 +909,33 @@ export component WorkbenchWindow inherits Window {
                     accessible-label: "外观";
                     selected(index) => { root.theme-draft = index; }
                 }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "配置修改即部署"; color: Theme.text; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        VisualSwitch {
+                            label: "配置修改即部署";
+                            checked: root.auto-draft;
+                            active: root.auto-available;
+                            toggled(value) => { root.auto-draft = value; }
+                        }
+                    }
+                }
+                Text {
+                    text: root.auto-available ? "编辑完成后自动保存并部署，连续修改合并执行。" : "当前目标的部署能力待验证。";
+                    color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                }
+                about-entry := WorkbenchButton {
+                    label: "关于松烟墨"; icon: @image-url("icons/info.svg"); show-icon: true; icon-size: 17px;
+                    clicked => {
+                        root.about-tab = 0; root.about-copy-text = false; root.about-status = "";
+                        root.modal-kind = 5;
+                        root.about-refresh();
+                        about-pane.focus-entry();
+                    }
+                }
                 Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
                     alignment: end;
@@ -823,6 +946,7 @@ export component WorkbenchWindow inherits Window {
                         label: "保存";
                         clicked => {
                             root.theme-preference = root.theme-draft;
+                            root.auto-set(root.auto-draft);
                             root.close-modal();
                         }
                     }
@@ -833,6 +957,25 @@ export component WorkbenchWindow inherits Window {
                 title-text: root.list-title != "" ? root.list-title : "编辑列表";
                 value <=> root.list-value;
                 accepted(value) => { root.save-list(value); root.close-modal(); }
+                cancelled => { root.close-modal(); }
+            }
+            about-pane := AboutPanel {
+                visible: root.modal-kind == 5;
+                components: root.about-components;
+                target-label: root.target-title;
+                tool-shortcuts: root.about-tool-shortcuts;
+                input-shortcuts: root.about-input-shortcuts;
+                status-text: root.about-status;
+                version-summary: root.about-version-summary;
+                current-tab: root.about-tab;
+                show-copy-text: root.about-copy-text;
+                tab-changed(tab) => { root.about-tab = tab; }
+                refresh => { root.about-refresh(); }
+                copy-versions => { root.about-copy-text = true; about-pane.copy-summary(); }
+                project(project-id) => {
+                    let url = root.about-project-url(project-id);
+                    if url != "" && !Platform.open-url(url) { root.about-status = "无法打开项目链接"; }
+                }
                 cancelled => { root.close-modal(); }
             }
         }
