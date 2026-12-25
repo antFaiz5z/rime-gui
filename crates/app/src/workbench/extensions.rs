@@ -84,6 +84,7 @@ struct Report {
     fixture: bool,
     revision: Option<String>,
     draft: bool,
+    disk_module: bool,
 }
 
 fn values(sample: &Sample, plan: &ChangePlan) -> Result<BTreeMap<String, ConfigValue>, String> {
@@ -120,6 +121,7 @@ fn inspect(sample: Option<&Sample>, module: NativeModule) -> Report {
         fixture: false,
         revision: None,
         draft: false,
+        disk_module: false,
     };
     let Some((sample, fixture)) =
         sample.and_then(|sample| sample.extensions.map(|fixture| (sample, fixture)))
@@ -169,6 +171,17 @@ fn inspect(sample: Option<&Sample>, module: NativeModule) -> Report {
     report
 }
 
+fn reported(state: &Workbench, module: NativeModule) -> Report {
+    let mut report = inspect(state.sample.as_ref(), module);
+    if !state.sample_mode() {
+        report.disk_module = state
+            .targets
+            .selected()
+            .is_some_and(|target| target.module_files.iter().any(|(kind, _)| *kind == module));
+    }
+    report
+}
+
 impl Report {
     fn caption(&self) -> &'static str {
         match self.status.capability {
@@ -200,7 +213,13 @@ impl Report {
         };
         format!(
             "{}模块 {} · 资源 {assets} · 引用 {reference} · 生效待确认",
-            if self.fixture { "隔离样本 · " } else { "" },
+            if self.fixture {
+                "隔离样本 · "
+            } else if self.disk_module {
+                "已发现模块文件 · "
+            } else {
+                ""
+            },
             self.caption()
         )
     }
@@ -210,11 +229,13 @@ pub(super) fn rows(state: &Workbench) -> Vec<crate::ResourceRowData> {
     let frontend = state
         .sample
         .as_ref()
-        .map_or(Frontend::Squirrel, |sample| sample.target.frontend);
+        .map(|sample| sample.target.frontend)
+        .or_else(|| state.targets.selected().map(|target| target.frontend))
+        .unwrap_or(Frontend::Squirrel);
     MODULES
         .into_iter()
         .filter_map(|module| {
-            let report = inspect(state.sample.as_ref(), module);
+            let report = reported(state, module);
             if state.section == 1 && report.status.resources != Resources::Available {
                 return None;
             }
@@ -244,7 +265,7 @@ pub(super) fn rows(state: &Workbench) -> Vec<crate::ResourceRowData> {
 
 pub(super) fn fill_about(state: &Workbench, components: &mut Vec<Component>) {
     for (module, project) in MODULES.into_iter().zip(6..9) {
-        let report = inspect(state.sample.as_ref(), module);
+        let report = reported(state, module);
         if let Some(component) = components.iter_mut().find(|entry| entry.project == project) {
             component.evidence = report.summary();
         }
@@ -275,8 +296,11 @@ pub(super) struct Review {
 
 fn review(state: &Workbench, module: NativeModule) -> Review {
     let sample = state.sample.as_ref();
-    let report = inspect(sample, module);
-    let frontend = sample.map_or(Frontend::Squirrel, |sample| sample.target.frontend);
+    let report = reported(state, module);
+    let frontend = sample
+        .map(|sample| sample.target.frontend)
+        .or_else(|| state.targets.selected().map(|target| target.frontend))
+        .unwrap_or(Frontend::Squirrel);
     let mut review = Review {
         title: format!("librime-{}", module.id()),
         body: report.summary(),

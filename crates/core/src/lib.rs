@@ -7,6 +7,8 @@ pub mod deployment;
 pub mod dictionary_settings;
 pub mod extension_assets;
 pub mod extension_status;
+pub mod frontend_deploy;
+pub mod frontend_discovery;
 pub mod key_conflicts;
 pub mod migration;
 pub mod opencc;

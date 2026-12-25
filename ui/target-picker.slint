@@ -1,0 +1,112 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton } from "visual-controls.slint";
+
+export struct TargetChoiceData {
+    title: string,
+    directory: string,
+    evidence: string,
+}
+
+// 实例身份和状态由探测层提供，选择回调由工作台处理。
+export component TargetPicker inherits Rectangle {
+    in property <[TargetChoiceData]> targets;
+    in property <int> selected-index: -1;
+    in property <string> scan-status;
+    in property <bool> busy;
+    callback selected(int);
+    callback refresh();
+    callback cancelled();
+    public function focus-entry() { refresh-button.focus(); }
+    min-height: 320px;
+    accessible-role: groupbox;
+    accessible-label: "选择输入法管理目标";
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "选择输入法";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            refresh-button := WorkbenchButton {
+                label: root.busy ? "正在检测…" : "重新检测";
+                active: !root.busy;
+                clicked => { root.refresh(); }
+            }
+        }
+        if root.scan-status != "" : Text {
+            text: root.scan-status;
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            min-height: 150px;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 8px;
+                for target[index] in root.targets : Rectangle {
+                    min-height: 108px;
+                    background: root.selected-index == index ? Theme.selected : Theme.surface-alt;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: target.title;
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                            WorkbenchButton {
+                                label: root.selected-index == index ? "当前目标" : "选择";
+                                active: !root.busy;
+                                clicked => { root.selected(index); }
+                            }
+                        }
+                        Text {
+                            text: target.directory;
+                            color: Theme.muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if target.evidence != "" : Text {
+                            text: target.evidence;
+                            color: Theme.muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if root.targets.length == 0 : Text {
+                    text: root.busy ? "正在查找已安装的输入法…" : "暂未发现可管理的输入法。";
+                    color: Theme.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            WorkbenchButton {
+                label: "关闭";
+                clicked => { root.cancelled(); }
+            }
+        }
+    }
+}

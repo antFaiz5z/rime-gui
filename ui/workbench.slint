@@ -12,10 +12,12 @@ import { SpellingPanel } from "spelling-components.slint";
 import { PhraseExchangePanel } from "phrase-exchange.slint";
 import { DictionaryResourcePanel } from "dictionary-resource.slint";
 import { UserDictionaryPanel } from "user-dictionary.slint";
+import { TargetChoiceData, TargetPicker } from "target-picker.slint";
 
 export { SettingRowData }
 export { AboutComponentData }
 export { BindingRowData, BindingFindingData }
+export { TargetChoiceData }
 
 export struct ResourceRowData {
     id: string, name: string, summary: string, status: string, action: string,
@@ -171,6 +173,12 @@ export component WorkbenchWindow inherits Window {
     in property <bool> search-active;
     in property <string> target-title;
     in property <string> target-description;
+    in property <[TargetChoiceData]> target-choices;
+    in property <int> target-selected-index: -1;
+    in property <bool> target-scanning;
+    in property <string> target-scan-status;
+    callback target-refresh();
+    callback target-select(int) -> bool;
     in property <bool> has-selection;
     in property <bool> can-retry;
     in property <bool> sample-mode;
@@ -390,13 +398,14 @@ export component WorkbenchWindow inherits Window {
         if (closed == 3) { settings-entry.focus(); }
         if (closed == 4) { field-search.focus(); }
         if (closed >= 6 && closed <= 11) { root.guided-close(); field-search.focus(); }
-        if (closed >= 12) {
+        if (closed >= 12 && closed <= 16) {
             root.resource-close();
             if closed == 13 { phrase-pane.reset-paths(); }
             if closed == 14 { dictionary-resource-pane.reset-paths(); }
             if closed == 15 { learning-pane.reset-paths(); }
             field-search.focus();
         }
+        if (closed == 17) { target-focus.focus(); }
     }
 
     public function open-structured(id: string) -> bool {
@@ -420,6 +429,13 @@ export component WorkbenchWindow inherits Window {
         if dialog == 14 { dictionary-resource-pane.focus-entry(); }
         if dialog == 15 { learning-pane.focus-entry(); }
         if dialog == 16 { root.extension-link-failed = false; extension-close.focus(); }
+    }
+
+    public function open-target-picker() {
+        if !root.sample-mode && root.modal-kind == 0 {
+            root.modal-kind = 17;
+            target-pane.focus-entry();
+        }
     }
 
     changed theme-preference => {
@@ -466,9 +482,23 @@ export component WorkbenchWindow inherits Window {
                     width: root.is-compact ? 160px : 205px;
                     height: 27px;
                     border-radius: Theme.radius;
-                    border-width: 1px;
-                    border-color: Theme.strong-border;
+                    border-width: target-focus.has-focus ? 2px : 1px;
+                    border-color: target-focus.has-focus ? Theme.focus : Theme.strong-border;
                     background: Theme.control-bg;
+                    accessible-role: button;
+                    accessible-label: "选择输入法";
+                    accessible-enabled: !root.sample-mode && root.modal-kind == 0;
+                    accessible-action-default => { root.open-target-picker(); }
+                    target-focus := FocusScope {
+                        enabled: !root.sample-mode && root.modal-kind == 0;
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == " " {
+                                root.open-target-picker();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
                     HorizontalLayout {
                         spacing: 6px;
                         padding-left: 9px; padding-right: 9px;
@@ -479,6 +509,14 @@ export component WorkbenchWindow inherits Window {
                             color: Theme.text; font-weight: 600; font-size: 12px;
                             vertical-alignment: center; overflow: elide;
                         }
+                        if !root.sample-mode : Glyph {
+                            glyph: @image-url("icons/down.svg"); size: 12px; tint: Theme.muted;
+                        }
+                    }
+                    TouchArea {
+                        enabled: !root.sample-mode && root.modal-kind == 0;
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.open-target-picker(); }
                     }
                 }
                 WindowMoveArea {
@@ -1219,6 +1257,16 @@ export component WorkbenchWindow inherits Window {
                 exported(path) => { root.learning-export(path, false); }
                 cancelled => { root.close-modal(); }
                 invalidated => { if root.modal-kind == 15 { root.learning-clear(); } }
+            }
+            target-pane := TargetPicker {
+                visible: root.modal-kind == 17;
+                targets: root.target-choices;
+                selected-index: root.target-selected-index;
+                scan-status: root.target-scan-status;
+                busy: root.target-scanning;
+                selected(index) => { if root.target-select(index) { root.close-modal(); } }
+                refresh => { root.target-refresh(); }
+                cancelled => { root.close-modal(); }
             }
             Rectangle {
                 visible: root.modal-kind == 16;

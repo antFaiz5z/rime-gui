@@ -19,6 +19,7 @@ mod learning;
 mod phrases;
 mod recovery;
 mod resources;
+mod targets;
 
 use rime_gui_core::{
     TargetState,
@@ -54,6 +55,7 @@ pub struct Workbench {
     phrases: phrases::Dialog,
     selected_dictionary: Option<String>,
     extension_review: Option<extensions::Review>,
+    targets: targets::Picker,
     resource_cancel: Option<Arc<AtomicBool>>,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
@@ -160,6 +162,7 @@ impl Workbench {
             phrases: phrases::Dialog::default(),
             selected_dictionary: None,
             extension_review: None,
+            targets: targets::Picker::default(),
             resource_cancel: None,
         })
     }
@@ -198,6 +201,7 @@ impl Workbench {
             return;
         }
         self.directory = None;
+        self.targets.clear();
         self.sample = None;
         self.automatic.set_enabled(false, false);
         self.recovery = recovery::Dialog::default();
@@ -210,6 +214,10 @@ impl Workbench {
     pub fn target_title(&self) -> &str {
         if self.sample.is_some() || self.busy {
             "隔离配置 · 合成方案"
+        } else if let Some(target) = self.targets.selected() {
+            targets::name(target.frontend)
+        } else if self.targets.has_entries() && self.directory.is_none() {
+            "选择输入法"
         } else {
             match self.state() {
                 TargetState::NoTarget => "尚无可管理的输入法",
@@ -667,8 +675,10 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     window.set_target_description(
         if state.sample_mode() {
             "隔离工作区，使用合成配置"
+        } else if state.targets.selected().is_some() {
+            "已识别安装实例，可在关于查看版本。配置与部署能力待核对。"
         } else {
-            "当前目标尚未验证，配置操作不可用"
+            "请选择输入法并核对安装实例。"
         }
         .into(),
     );
@@ -697,6 +707,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     window.set_resource_rows(Rc::new(VecModel::from(resources::rows(state))).into());
     resources::render(window, state);
     extensions::render(window, state);
+    targets::render(window, state);
     learning::render(window, state);
     let can_apply = state.sample.as_ref().is_some_and(|sample| {
         sample.draft.plan.is_some()
@@ -735,7 +746,10 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
 fn render_about(window: &WorkbenchWindow, state: &Workbench) {
     let plan = state.draft().and_then(|draft| draft.plan.as_ref());
     let target = plan.map(ChangePlan::target);
-    let frontend = target.map(|target| target.frontend);
+    let discovered = state.targets.selected();
+    let frontend = target
+        .map(|target| target.frontend)
+        .or_else(|| discovered.map(|target| target.frontend));
     let confirmed = state
         .sample
         .as_ref()
@@ -754,6 +768,9 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
         });
     let mut components = about::components(frontend);
     extensions::fill_about(state, &mut components);
+    if let Some(target) = discovered {
+        targets::fill_about(target, &mut components);
+    }
     window.set_about_version_summary(about::version_summary(&components).into());
     let rows = components
         .into_iter()
@@ -1143,6 +1160,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
     });
     resources::bind(window, state.clone());
     extensions::bind(window, state.clone());
+    targets::bind(window, state.clone());
     learning::bind(window, state.clone());
     handler!(
         on_search,
@@ -1417,6 +1435,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_retry(move || {
+            if shared.borrow().sample.is_none() {
+                targets::refresh(&weak, &shared);
+                return;
+            }
             let mut state = shared.borrow_mut();
             if let Some(sample) = state.sample.as_mut() {
                 if sample.recovery_blocked {

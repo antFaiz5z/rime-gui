@@ -436,7 +436,63 @@ fn check_guided_settings(window: &WorkbenchWindow, directory: &std::path::Path) 
     );
 }
 
+fn check_discovered_target() {
+    window_chrome::backend_selector()
+        .select()
+        .expect("需要可用的桌面后端");
+    let window = WorkbenchWindow::new().unwrap();
+    let state = Rc::new(RefCell::new(
+        workbench::Workbench::new(None, false).unwrap(),
+    ));
+    workbench::bind(&window, state);
+    let weak = window.as_weak();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(100),
+        move || {
+            let window = weak.upgrade().unwrap();
+            assert!(std::time::Instant::now() < deadline, "真实安装发现超时");
+            if window.get_target_scanning() {
+                return;
+            }
+            let targets = window.get_target_choices();
+            let index = targets
+                .iter()
+                .position(|target| target.title.starts_with("鼠须管"))
+                .expect("当前验证环境需要已安装的鼠须管");
+            window.invoke_open_target_picker();
+            assert!(window.get_dialog_open());
+            assert!(window.invoke_target_select(index as i32));
+            assert_eq!(window.get_target_title(), "鼠须管");
+            assert!(window.get_about_components().iter().any(|row| {
+                row.name == "鼠须管"
+                    && row.version != "待确认"
+                    && row.evidence.contains("运行态待确认")
+            }));
+            assert!(!window.get_deploy_enabled());
+            window.invoke_navigate(2);
+            assert!(
+                window
+                    .get_resource_rows()
+                    .iter()
+                    .all(|row| row.status == "能力待确认")
+            );
+            println!(
+                "Native target discovery, installed version and unknown runtime evidence passed"
+            );
+            slint::quit_event_loop().unwrap();
+        },
+    );
+    window.run().unwrap();
+}
+
 fn main() {
+    if std::env::var_os("M5_VALIDATE_DISCOVERY").is_some() {
+        check_discovered_target();
+        return;
+    }
     let Some(directory) = std::env::var_os("M2_LAYOUT_EVIDENCE") else {
         println!("Native layout checks require M2_LAYOUT_EVIDENCE and an active desktop session");
         return;
