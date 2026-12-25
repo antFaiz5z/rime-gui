@@ -1,0 +1,74 @@
+import { Theme } from "theme.slint";
+import { VisualChoice } from "config-components.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+
+export component AppearancePanel inherits Rectangle {
+    in-out property <int> theme-index;
+    in-out property <int> layout-index;
+    in-out property <int> orientation-index;
+    in-out property <string> background-value;
+    in property <color> preview-color;
+    in property <bool> can-apply;
+    in property <string> status;
+    in property <string> patch-text;
+    callback theme-chosen(int);
+    callback preview(int, int, int, string);
+    callback invalidated();
+    callback accepted();
+    callback cancelled();
+    public function focus-entry() { theme-choice.focus(); }
+    accessible-role: groupbox;
+    accessible-label: "候选窗布局与配色";
+
+    VerticalLayout {
+        padding: 20px; spacing: 10px;
+        Text { text: "候选窗布局与配色"; color: Theme.text; font-size: 18px; font-weight: 600; }
+        Text { text: "平台前端 · 鼠须管隔离样本"; color: Theme.muted; font-size: 12px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "候选主题"; color: Theme.text; vertical-alignment: center; }
+            theme-choice := VisualChoice {
+                model: ["日间石墨", "夜间石墨"]; current-index: root.theme-index;
+                accessible-label: "候选主题";
+                selected(index) => { root.theme-chosen(index); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VisualChoice {
+                model: ["纵向排列", "横向排列"]; current-index: root.layout-index;
+                unset: root.layout-index < 0; unselected-value: "原布局待核对";
+                accessible-label: "候选排列";
+                selected(index) => { root.layout-index = index; root.invalidated(); }
+            }
+            VisualChoice {
+                model: ["水平文字", "竖排文字"]; current-index: root.orientation-index;
+                unset: root.orientation-index < 0; unselected-value: "原文字方向待核对";
+                accessible-label: "文字方向";
+                selected(index) => { root.orientation-index = index; root.invalidated(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "候选窗背景"; color: Theme.text; vertical-alignment: center; }
+            VisualInput {
+                text <=> root.background-value;
+                placeholder-text: "0xBBGGRR 或 0xAABBGGRR"; input-label: "背景色值";
+                edited => { root.invalidated(); }
+            }
+            Rectangle { width: 27px; height: 27px; background: root.preview-color; border-radius: Theme.radius; border-width: 1px; border-color: Theme.strong-border; }
+        }
+        Text { text: root.status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        Text {
+            text: root.patch-text; font-family: Theme.mono; color: Theme.text; font-size: 12px; wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton { label: "取消"; clicked => { root.cancelled(); } }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton { label: "预览变更"; clicked => { root.preview(root.theme-index, root.layout-index, root.orientation-index, root.background-value); } }
+            WorkbenchButton { label: "完成"; emphasized: true; active: root.can-apply; clicked => { root.accepted(); } }
+        }
+    }
+}

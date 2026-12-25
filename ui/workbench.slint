@@ -4,6 +4,7 @@ import { Glyph, WorkbenchButton, VisualInput } from "visual-controls.slint";
 import { SettingRowData, SettingsTree, InspectorContent, ListEditor, VisualChoice, VisualSwitch } from "config-components.slint";
 import { BackupPanel } from "backup-components.slint";
 import { AboutComponentData, AboutPanel } from "about-components.slint";
+import { AppearancePanel } from "appearance-components.slint";
 import { BindingRowData, BindingFindingData, BindingPanel } from "binding-components.slint";
 import { DictionaryPanel } from "dictionary-components.slint";
 import { OpenccPanel } from "opencc-components.slint";
@@ -207,6 +208,11 @@ export component WorkbenchWindow inherits Window {
     in-out property <int> menu-page-count: 5;
     in-out property <string> menu-keys;
     in-out property <string> menu-labels;
+    in-out property <int> appearance-theme;
+    in-out property <int> appearance-layout;
+    in-out property <int> appearance-orientation;
+    in-out property <string> appearance-background;
+    in property <color> appearance-swatch;
     in property <string> history-text;
     in property <[string]> versions;
     in property <int> selected-version: -1;
@@ -261,6 +267,8 @@ export component WorkbenchWindow inherits Window {
     callback dictionary-preview(string, int, string, bool);
     callback spelling-operation(string, int, int, string);
     callback menu-preview(int, string, string);
+    callback appearance-theme-chosen(int);
+    callback appearance-preview(int, int, int, string);
     callback retry();
     callback clear-selection();
     callback deploy(int);
@@ -348,6 +356,7 @@ export component WorkbenchWindow inherits Window {
         if result == 8 { dictionary-pane.focus-entry(); }
         if result == 9 { spelling-pane.focus-entry(); }
         if result == 10 { menu-number.focus(); }
+        if result == 11 { appearance-pane.focus-entry(); }
         return true;
     }
 
@@ -1083,6 +1092,21 @@ export component WorkbenchWindow inherits Window {
                 preset(which) => { root.spelling-operation("preset", which, 0, ""); }
                 test-rule(row, sample) => { root.spelling-operation("sample", row, 0, sample); }
                 accepted => { if root.guided-commit(9) { root.close-modal(); } }
+                cancelled => { root.close-modal(); }
+            }
+            appearance-pane := AppearancePanel {
+                visible: root.modal-kind == 11;
+                theme-index <=> root.appearance-theme;
+                layout-index <=> root.appearance-layout;
+                orientation-index <=> root.appearance-orientation;
+                background-value <=> root.appearance-background;
+                preview-color: root.appearance-swatch;
+                status: root.guided-status; patch-text: root.guided-preview;
+                can-apply: root.guided-can-apply;
+                theme-chosen(index) => { root.appearance-theme-chosen(index); }
+                preview(theme, layout, orientation, background) => { root.appearance-preview(theme, layout, orientation, background); }
+                invalidated => { root.guided-invalidate(); }
+                accepted => { if root.guided-commit(11) { root.close-modal(); } }
                 cancelled => { root.close-modal(); }
             }
             VerticalLayout {

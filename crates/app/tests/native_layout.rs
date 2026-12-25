@@ -316,8 +316,28 @@ fn check_guided_settings(window: &WorkbenchWindow, directory: &std::path::Path) 
     window.invoke_menu_preview(5, "abcde".into(), "一, 二, 三, 四, 五".into());
     assert!(window.get_guided_can_apply());
     click(window, 28.0, 65.0);
+
+    assert!(window.invoke_open_structured("guide/appearance".into()));
+    window.invoke_appearance_preview(0, 1, 1, "#123".into());
+    assert!(window.get_guided_status().contains("0xBBGGRR"));
+    assert!(!window.get_guided_can_apply());
+    window.invoke_appearance_preview(0, 1, 1, "0xaa224488".into());
+    assert!(window.get_guided_can_apply());
+    assert!(
+        window
+            .get_guided_preview()
+            .starts_with("squirrel.custom.yaml")
+    );
+    assert!(window.get_guided_status().contains("透明度 170"));
+    save_snapshot(window, directory.join("layout-appearance.ppm"));
+    assert!(window.invoke_guided_commit(11));
+    click(window, 28.0, 65.0);
+    assert!(window.get_preview_text().contains("squirrel.custom.yaml"));
+    window.invoke_draft_undo();
     assert_eq!(window.get_draft_count(), draft);
-    println!("Native guided conflicts, OpenCC, dictionary, spelling and candidate previews passed");
+    println!(
+        "Native guided conflicts, OpenCC, dictionary, spelling, candidate and appearance previews passed"
+    );
 }
 
 fn main() {

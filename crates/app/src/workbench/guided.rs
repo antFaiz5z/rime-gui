@@ -13,7 +13,7 @@ use rime_gui_core::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{Sample, Workbench, bindings, field, refresh_and_schedule};
+use super::{Sample, Workbench, appearance, bindings, field, refresh_and_schedule};
 use crate::{BindingRowData, WorkbenchWindow};
 
 const SAMPLE_SCHEMA: &str = r#"schema:
@@ -77,6 +77,7 @@ const DICTIONARIES: [&str; 4] = ["sample", "shared", "extended", "cyclic"];
 pub(super) fn sample_sources() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("synthetic.schema.yaml".into(), SAMPLE_SCHEMA.into()),
+        ("squirrel.yaml".into(), appearance::SOURCE.into()),
         ("sample.dict.yaml".into(), "---\nname: sample\nversion: '1'\nsort: original\nimport_tables:\n  - shared\n...\n样\tyang\n".into()),
         ("extended.dict.yaml".into(), "---\nname: extended\nversion: '1'\nsort: original\nimport_tables:\n  - shared\n...\n扩\tkuo\n".into()),
         ("shared.dict.yaml".into(), "---\nname: shared\nversion: '1'\nsort: original\n...\n例\tli\n".into()),
@@ -85,6 +86,7 @@ pub(super) fn sample_sources() -> BTreeMap<String, String> {
 
 #[derive(Default)]
 pub(super) struct Editors {
+    mode: i32,
     binding: Option<bindings::Session>,
     spelling: Option<spelling_rules::Session>,
     selected: Option<usize>,
@@ -136,8 +138,12 @@ impl ResourceCatalog for SampleResources {
 }
 
 fn current(sample: &Sample, path: &str) -> Result<Option<ConfigValue>, String> {
+    current_in(sample, Scope::Schema, path)
+}
+
+fn current_in(sample: &Sample, scope: Scope, path: &str) -> Result<Option<ConfigValue>, String> {
     let plan = sample.draft.plan.as_ref().ok_or("需要重新读取配置")?;
-    match plan.inspect(Scope::Schema, &field(path), None).source {
+    match plan.inspect(scope, &field(path), None).source {
         ValueSource::Explicit { value, .. } | ValueSource::Inherited { value, .. } => {
             Ok(Some(value))
         }
@@ -145,7 +151,11 @@ fn current(sample: &Sample, path: &str) -> Result<Option<ConfigValue>, String> {
         ValueSource::Unset => compiled_value(
             sample
                 .sources
-                .get("synthetic.schema.yaml")
+                .get(if scope == Scope::Frontend {
+                    "squirrel.yaml"
+                } else {
+                    "synthetic.schema.yaml"
+                })
                 .ok_or("方案来源未确认")?,
             path,
         )
@@ -210,22 +220,26 @@ fn opencc_review(sample: &Sample, request: &Request) -> Result<opencc::GuidedPla
     opencc::prepare(&ConfigValue::Map(values), request, &resources)
 }
 
-fn apply_changes(state: &mut Workbench, changes: Vec<(String, ConfigValue)>) -> Result<(), String> {
+fn apply_changes(
+    state: &mut Workbench,
+    scope: Scope,
+    changes: Vec<(String, ConfigValue)>,
+) -> Result<(), String> {
     if state.busy || state.sample.is_none() {
         return Err("请等待当前目标操作结束".into());
     }
     let sample = state.sample.as_ref().ok_or("当前目标无法编辑")?;
     let mut edits = Vec::new();
     for (path, value) in changes {
-        if current(sample, &path)?.as_ref() != Some(&value) {
-            edits.push((Scope::Schema, field(&path), PatchEdit::Set(value)));
+        if current_in(sample, scope, &path)?.as_ref() != Some(&value) {
+            edits.push((scope, field(&path), PatchEdit::Set(value)));
         }
     }
     state.install_edits(edits)
 }
 
-fn patch_summary(changes: &[(String, ConfigValue)]) -> String {
-    let mut lines = vec!["synthetic.custom.yaml · patch".into()];
+fn patch_summary(file: &str, changes: &[(String, ConfigValue)]) -> String {
+    let mut lines = vec![format!("{file} · patch")];
     for (path, value) in changes {
         lines.push(format!("{path}\n  {value:?}"));
     }
@@ -387,6 +401,10 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
             "guide/dictionary" => 8,
             "engine-042" => 9,
             "guide/menu" | "engine-004" => 10,
+            "guide/appearance"
+            | "squirrel.style/candidate_list_layout"
+            | "squirrel.style/text_orientation"
+            | "squirrel.preset_color_schemes/{theme}/back_color" => 11,
             _ => return 0,
         };
         let mut state = shared.borrow_mut();
@@ -398,7 +416,10 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
         else {
             return -1;
         };
-        let mut editors = Editors::default();
+        let mut editors = Editors {
+            mode,
+            ..Editors::default()
+        };
         let result = match mode {
             6 => current(sample, BINDINGS)
                 .and_then(|value| bindings::Session::new(value.unwrap_or(ConfigValue::EmptyList)))
@@ -438,6 +459,7 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
                 window.set_dictionary_learning(enabled);
             }),
             10 => open_menu(&window, sample),
+            11 => fill_appearance(&window, sample, 0),
             _ => Ok(()),
         };
         if let Err(error) = result {
@@ -469,6 +491,9 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
         move |mode| {
             let result = {
                 let mut state = shared.borrow_mut();
+                if state.guided.mode != mode {
+                    return false;
+                }
                 let changes = match mode {
                     6 => state
                         .guided
@@ -489,7 +514,12 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
                         .clone()
                         .ok_or("请先生成可应用的配置预览".into()),
                 };
-                changes.and_then(|changes| apply_changes(&mut state, changes))
+                let scope = if mode == 11 {
+                    Scope::Frontend
+                } else {
+                    Scope::Schema
+                };
+                changes.and_then(|changes| apply_changes(&mut state, scope, changes))
             };
             match result {
                 Ok(()) => {
@@ -675,6 +705,7 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
 
     bind_binding(window, state);
     bind_spelling(window, state);
+    bind_appearance(window, state);
 }
 
 fn show_preview(
@@ -689,7 +720,15 @@ fn show_preview(
     window.set_guided_preview(if changes.is_empty() {
         "没有待写入的字段".into()
     } else {
-        patch_summary(&changes).into()
+        patch_summary(
+            if editors.mode == 11 {
+                "squirrel.custom.yaml"
+            } else {
+                "synthetic.custom.yaml"
+            },
+            &changes,
+        )
+        .into()
     });
     window.set_guided_can_apply(allowed);
     editors.pending = allowed.then_some(changes);
@@ -871,9 +910,127 @@ fn bind_spelling(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
     });
 }
 
+fn fill_appearance(window: &WorkbenchWindow, sample: &Sample, index: i32) -> Result<(), String> {
+    let theme = choice(&appearance::THEMES, index)?;
+    let read = |key: &str| current_in(sample, Scope::Frontend, key);
+    let choice_index = |key: &str, options: &[&str]| -> Result<i32, String> {
+        let scoped = read(&format!("preset_color_schemes/{theme}/{key}"))?;
+        let value = match scoped {
+            Some(value) => Some(value),
+            None => read(&format!("style/{key}"))?,
+        };
+        Ok(match value {
+            Some(ConfigValue::String(value)) => options
+                .iter()
+                .position(|option| *option == value)
+                .map_or(-1, |index| index as i32),
+            _ => -1,
+        })
+    };
+    let color = match read(&format!("preset_color_schemes/{theme}/back_color"))? {
+        Some(ConfigValue::String(value)) => value,
+        _ => return Err("原色值类型待核对，保留现有主题".into()),
+    };
+    window.set_appearance_theme(index);
+    window.set_appearance_layout(choice_index("candidate_list_layout", &appearance::LAYOUTS)?);
+    window.set_appearance_orientation(choice_index("text_orientation", &appearance::ORIENTATIONS)?);
+    window.set_appearance_background(color.as_str().into());
+    window.set_appearance_swatch(appearance::color(&color).map_or(slint::Color::default(), swatch));
+    Ok(())
+}
+
+fn swatch(color: rime_gui_core::candidate_settings::Rgba) -> slint::Color {
+    slint::Color::from_argb_u8(color.alpha, color.red, color.green, color.blue)
+}
+
+fn bind_appearance(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
+    window.on_appearance_theme_chosen({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move |index| {
+            let mut state = shared.borrow_mut();
+            if state.guided.mode != 11 {
+                return;
+            }
+            state.guided.pending = None;
+            if let (Some(window), Some(sample)) = (weak.upgrade(), state.sample.as_ref()) {
+                window.set_guided_can_apply(false);
+                window.set_guided_preview("".into());
+                window.set_guided_status(
+                    fill_appearance(&window, sample, index)
+                        .err()
+                        .unwrap_or_default()
+                        .into(),
+                );
+            }
+        }
+    });
+
+    window.on_appearance_preview({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move |theme, layout, orientation, background| {
+            let mut state = shared.borrow_mut();
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if state.guided.mode != 11 {
+                return;
+            }
+            let result = (|| -> Result<_, String> {
+                let color = appearance::color(&background)
+                    .ok_or("鼠须管色值应为 0xBBGGRR 或 0xAABBGGRR")?;
+                let theme = choice(&appearance::THEMES, theme)?;
+                let layout = choice(&appearance::LAYOUTS, layout)?;
+                let orientation = choice(&appearance::ORIENTATIONS, orientation)?;
+                window.set_appearance_swatch(swatch(color));
+                let channels = format!(
+                    "红 {} · 绿 {} · 蓝 {} · 透明度 {} / 255 · 主题布局优先于全局样式",
+                    color.red, color.green, color.blue, color.alpha
+                );
+                Ok((
+                    appearance::overrides(theme, layout, orientation, &background),
+                    channels,
+                ))
+            })();
+            match result {
+                Ok((changes, message)) => {
+                    show_preview(&window, &mut state.guided, changes, message, true)
+                }
+                Err(error) => show_preview(&window, &mut state.guided, Vec::new(), error, false),
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appearance_uses_frontend_scope_and_restores_initial_absence() {
+        if std::env::var_os("RIME_GUI_TEST_DEPLOYER").is_none() {
+            return;
+        }
+        let mut state = Workbench::new(None, true).unwrap();
+        let changes = appearance::overrides("graphite", "linear", "vertical", "0xaa224488");
+        apply_changes(&mut state, Scope::Frontend, changes).unwrap();
+        assert!(state.preview().starts_with("squirrel.custom.yaml"));
+        assert!(!state.preview().contains("synthetic.custom.yaml"));
+        state.deploy(1);
+        assert!(state.saved_by_job, "{}", state.status);
+        let sample = state.sample.as_mut().unwrap();
+        let frontend = sample.store.root().join("squirrel.custom.yaml");
+        let contents = std::fs::read_to_string(&frontend).unwrap();
+        assert!(contents.contains("0xaa224488") && contents.contains("linear"));
+        assert!(sample.sources["squirrel.yaml"].contains("private_style: keep"));
+        state.recovery.refresh(sample).unwrap();
+        state.recovery.review(sample).unwrap();
+        let review = state.recovery.review.take().unwrap();
+        state.restore(review);
+        assert_eq!(state.status, "隔离配置已回滚 · 模拟部署生效未知");
+        assert!(!frontend.exists());
+    }
 
     #[test]
     fn guided_groups_compile_as_one_step_and_keep_unmanaged_members() {
@@ -921,7 +1078,7 @@ mod tests {
         let sample = state.sample.as_ref().unwrap();
         let learning = sample.store.root().join("guides.userdb");
         std::fs::write(&learning, b"existing learning").unwrap();
-        apply_changes(&mut state, changes).unwrap();
+        apply_changes(&mut state, Scope::Schema, changes).unwrap();
         assert!(state.draft_count() >= 5);
         assert!(state.preview().contains("custom_member"));
         let submitted = state.preview();

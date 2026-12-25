@@ -334,6 +334,32 @@ impl ChangePlan {
         required_engine: &EngineIdentity,
         shared_sources: &BTreeMap<String, String>,
     ) -> Result<ValidatedPlan, ConfigError> {
+        self.compile_scopes(compiler, required_engine, shared_sources, None)
+    }
+
+    /// 前端适配器提供已核实的精确叶路径，另用引擎解析前端补丁后核对取值。
+    pub fn try_compile_with_frontend(
+        self,
+        compiler: &EngineCompiler,
+        required_engine: &EngineIdentity,
+        shared_sources: &BTreeMap<String, String>,
+        verified_fields: &[&str],
+    ) -> Result<ValidatedPlan, ConfigError> {
+        self.compile_scopes(
+            compiler,
+            required_engine,
+            shared_sources,
+            Some(verified_fields),
+        )
+    }
+
+    fn compile_scopes(
+        self,
+        compiler: &EngineCompiler,
+        required_engine: &EngineIdentity,
+        shared_sources: &BTreeMap<String, String>,
+        frontend_fields: Option<&[&str]>,
+    ) -> Result<ValidatedPlan, ConfigError> {
         let mut sources = shared_sources.clone();
         if sources.keys().any(|key| !valid_filename(key)) {
             return Err(ConfigError::InvalidTarget);
@@ -348,7 +374,12 @@ impl ChangePlan {
         let schema_override = self.file_for(Scope::Schema)?;
         for name in self.updated.keys() {
             if name != "default.custom.yaml" && name != &schema_override {
-                return Err(ConfigError::UnverifiedScope(name.clone()));
+                if name != "squirrel.custom.yaml" || self.target.frontend != Frontend::Squirrel {
+                    return Err(ConfigError::UnverifiedScope(name.clone()));
+                }
+                let fields =
+                    frontend_fields.ok_or_else(|| ConfigError::UnverifiedScope(name.clone()))?;
+                self.verify_frontend(compiler, required_engine, &sources, fields)?;
             }
         }
         let preview = compiler.compile(&sources, &self.target.schema, required_engine)?;
@@ -356,6 +387,94 @@ impl ChangePlan {
             plan: self,
             preview,
         })
+    }
+
+    fn verify_frontend(
+        &self,
+        compiler: &EngineCompiler,
+        engine: &EngineIdentity,
+        sources: &BTreeMap<String, String>,
+        allowed: &[&str],
+    ) -> Result<(), ConfigError> {
+        const FILE: &str = "squirrel.custom.yaml";
+        const PROBE: &str = "rime_gui_frontend_probe";
+        let invalid = || ConfigError::UnverifiedScope(FILE.into());
+        if !sources.contains_key("squirrel.yaml")
+            || sources.contains_key(&format!("{PROBE}.schema.yaml"))
+        {
+            return Err(invalid());
+        }
+        let before = self.baseline.get(FILE).ok_or_else(invalid)?;
+        let before = before
+            .as_deref()
+            .map(std::str::from_utf8)
+            .transpose()
+            .map_err(|_| ConfigError::InvalidUtf8)?;
+        let fields = |text: Option<&str>| -> Result<BTreeMap<String, ConfigValue>, ConfigError> {
+            Ok(text
+                .map(patch_fields)
+                .transpose()?
+                .unwrap_or_default()
+                .into_iter()
+                .collect())
+        };
+        let before = fields(before)?;
+        let after = fields(self.text(FILE)?)?;
+        let changed: BTreeSet<_> = before
+            .keys()
+            .chain(after.keys())
+            .filter(|path| before.get(*path) != after.get(*path))
+            .collect();
+        for path in &changed {
+            if !allowed.contains(&path.as_str())
+                || !(path.starts_with("style/") || path.starts_with("preset_color_schemes/"))
+                || path.split('/').any(|part| {
+                    part.is_empty() || part.starts_with("__") || part.contains(['@', ':', '.'])
+                })
+                || after.get(*path).is_some_and(|value| {
+                    !matches!(
+                        value,
+                        ConfigValue::String(_) | ConfigValue::Integer(_) | ConfigValue::Bool(_)
+                    )
+                })
+            {
+                return Err(invalid());
+            }
+        }
+        let mut probe_sources = sources.clone();
+        probe_sources.insert(format!("{PROBE}.schema.yaml"), format!(
+            "schema:\n  schema_id: {PROBE}\nverified_style:\n  __include: squirrel:/style\nverified_colors:\n  __include: squirrel:/preset_color_schemes\n"
+        ));
+        let actual = compiler.compile(&probe_sources, PROBE, engine)?;
+        let fallback = if changed.iter().any(|path| !after.contains_key(*path)) {
+            probe_sources.remove(FILE);
+            Some(compiler.compile(&probe_sources, PROBE, engine)?)
+        } else {
+            None
+        };
+        for path in changed {
+            let probe_path = if let Some(suffix) = path.strip_prefix("style/") {
+                format!("verified_style/{suffix}")
+            } else {
+                format!(
+                    "verified_colors/{}",
+                    path.strip_prefix("preset_color_schemes/")
+                        .ok_or_else(invalid)?
+                )
+            };
+            let observed = compiled_value(&actual.compiled_yaml, &probe_path)?;
+            let expected = match after.get(path) {
+                Some(value) => Some(value.clone()),
+                None => compiled_value(
+                    &fallback.as_ref().ok_or_else(invalid)?.compiled_yaml,
+                    &probe_path,
+                )?,
+            };
+            if observed != expected {
+                return Err(invalid());
+            }
+        }
+        Ok(())
     }
 }
 
@@ -458,6 +577,93 @@ pub fn prepare_restore(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frontend_leaf_changes_require_opt_in_and_engine_resolved_fallback() {
+        let Some(binary) = std::env::var_os("RIME_GUI_TEST_DEPLOYER") else {
+            return;
+        };
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("user");
+        fs::create_dir(&root).unwrap();
+        let original = b"# frontend\npatch:\n  style/candidate_list_layout: stacked\n  custom/unknown: 'keep'\n";
+        fs::write(root.join("squirrel.custom.yaml"), original).unwrap();
+        let store = Store::open(&root, fixture.path().join("state")).unwrap();
+        let target = ConfigTarget::new(&store, Frontend::Squirrel, "synthetic", "test").unwrap();
+        let names = vec![
+            "synthetic.custom.yaml".into(),
+            "squirrel.custom.yaml".into(),
+        ];
+        let sources = BTreeMap::from([
+            ("synthetic.schema.yaml".into(), "schema:\n  schema_id: synthetic\nmenu:\n  page_size: 5\n".into()),
+            ("squirrel.yaml".into(), "style:\n  candidate_list_layout: linear\npreset_color_schemes:\n  graphite:\n    back_color: 0xff112233\n".into()),
+        ]);
+        let identity = EngineIdentity {
+            version: std::env::var("RIME_GUI_TEST_ENGINE_VERSION").unwrap(),
+            modules: Vec::new(),
+        };
+        let compiler = EngineCompiler::new(
+            binary.into(),
+            identity.clone(),
+            std::time::Duration::from_secs(6),
+        )
+        .unwrap();
+        let layout = field("style/candidate_list_layout", "frontend", false);
+        let color = field(
+            "preset_color_schemes/graphite/back_color",
+            "frontend",
+            false,
+        );
+        let allowed = [layout.path.as_str(), color.path.as_str()];
+        let mut plan = ChangePlan::capture(&store, target.clone(), &names).unwrap();
+        plan.edit(
+            Scope::Frontend,
+            &layout,
+            &PatchEdit::Set(ConfigValue::String("linear".into())),
+        )
+        .unwrap();
+        plan.edit(
+            Scope::Frontend,
+            &color,
+            &PatchEdit::Set(ConfigValue::String("0xaa224488".into())),
+        )
+        .unwrap();
+        assert!(matches!(
+            plan.clone().try_compile(&compiler, &identity, &sources),
+            Err(ConfigError::UnverifiedScope(_))
+        ));
+        assert!(matches!(
+            plan.clone()
+                .try_compile_with_frontend(&compiler, &identity, &sources, &[]),
+            Err(ConfigError::UnverifiedScope(_))
+        ));
+        let mut missing = sources.clone();
+        missing.remove("squirrel.yaml");
+        assert!(
+            plan.clone()
+                .try_compile_with_frontend(&compiler, &identity, &missing, &allowed)
+                .is_err()
+        );
+        let valid = plan
+            .try_compile_with_frontend(&compiler, &identity, &sources, &allowed)
+            .unwrap();
+        valid.apply(&store).unwrap();
+        let saved = fs::read_to_string(root.join("squirrel.custom.yaml")).unwrap();
+        assert!(saved.starts_with("# frontend\n") && saved.contains("custom/unknown: 'keep'"));
+        assert!(saved.contains("0xaa224488"));
+        let mut reset = ChangePlan::capture(&store, target, &names).unwrap();
+        reset
+            .edit(Scope::Frontend, &layout, &PatchEdit::Inherit)
+            .unwrap();
+        reset
+            .try_compile_with_frontend(&compiler, &identity, &sources, &allowed)
+            .unwrap()
+            .apply(&store)
+            .unwrap();
+        let saved = fs::read_to_string(root.join("squirrel.custom.yaml")).unwrap();
+        assert!(!saved.contains("candidate_list_layout"));
+        assert!(saved.contains("custom/unknown: 'keep'"));
+    }
     use std::{fs, time::Duration};
 
     fn field(path: &str, component: &str, inherits_global: bool) -> Field {

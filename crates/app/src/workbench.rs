@@ -9,6 +9,7 @@ use std::{
 };
 
 mod about;
+mod appearance;
 mod automatic;
 mod bindings;
 mod catalog;
@@ -73,7 +74,11 @@ struct Sample {
     sources: BTreeMap<String, String>,
     recovery_blocked: bool,
 }
-const NAMES: [&str; 2] = ["default.custom.yaml", "synthetic.custom.yaml"];
+const NAMES: [&str; 3] = [
+    "default.custom.yaml",
+    "synthetic.custom.yaml",
+    "squirrel.custom.yaml",
+];
 fn names() -> Vec<String> {
     NAMES.map(str::to_owned).into()
 }
@@ -362,7 +367,12 @@ impl Workbench {
                 let (compiler, identity) = sample_compiler()?;
                 let plan = sample.draft.plan.clone().ok_or("没有可用的配置计划")?;
                 let valid = plan
-                    .try_compile(&compiler, &identity, &sample.sources)
+                    .try_compile_with_frontend(
+                        &compiler,
+                        &identity,
+                        &sample.sources,
+                        appearance::VERIFIED_FIELDS,
+                    )
                     .map_err(|e| e.to_string())?;
                 if cancelled.is_some_and(|flag| flag.load(Ordering::Acquire)) {
                     return Err("写入前已取消自动部署，草稿保留".into());
@@ -423,7 +433,12 @@ impl Workbench {
             let plan = review.plan.ok_or("当前版本无法恢复")?;
             let (compiler, identity) = sample_compiler()?;
             let valid = plan
-                .try_compile(&compiler, &identity, &sample.sources)
+                .try_compile_with_frontend(
+                    &compiler,
+                    &identity,
+                    &sample.sources,
+                    appearance::VERIFIED_FIELDS,
+                )
                 .map_err(|error| error.to_string())?;
             sample
                 .deployments
@@ -906,6 +921,15 @@ fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
             "方案",
             enabled && !state.busy,
         ),
+        row(
+            "guide/appearance",
+            "候选窗布局与配色",
+            "preset_color_schemes",
+            "list",
+            "编辑候选主题",
+            "平台前端",
+            enabled && !state.busy,
+        ),
     ];
     if let Some(example) = rows.iter_mut().find(|row| row.id == "engine/filters") {
         example.value = format!("{} 条规则", state.list_example.len()).into();
@@ -920,7 +944,7 @@ fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
         let groups = match state.section {
             1 => &["menu", "guided"][..],
             2 => &["menu", "appearance", "guided"],
-            3 => &["appearance"],
+            3 => &["appearance", "guided"],
             _ => &[],
         };
         let mut keep = false;
@@ -1615,7 +1639,17 @@ mod tests {
                 .iter()
                 .any(|row| row.id == "squirrel.style/font_face")
         );
-        assert!(frontend.iter().all(|row| !row.editable));
+        assert!(
+            frontend
+                .iter()
+                .filter(|row| row.editable)
+                .all(|row| matches!(
+                    row.id.as_str(),
+                    "squirrel.style/candidate_list_layout"
+                        | "squirrel.style/text_orientation"
+                        | "squirrel.preset_color_schemes/{theme}/back_color"
+                ))
+        );
         assert!(!frontend.iter().any(|row| row.id.starts_with("weasel.")));
     }
 

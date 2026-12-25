@@ -36,8 +36,8 @@
 
 | 平台 | 中文标题 | 路径 / 模板 | 类型 | Slint 呈现 | 说明与来源 |
 |---|---|---|---|---|---|
-| Squirrel | 候选列表排列 | `style/candidate_list_layout` | enum | ComboBox | 枚举：candidate_list_layout=stacked/linear；text_orientation=horizontal/vertical；status_message_type=long/short/mix [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
-| Squirrel | 文字方向 | `style/text_orientation` | enum | ComboBox | 枚举：candidate_list_layout=stacked/linear；text_orientation=horizontal/vertical；status_message_type=long/short/mix [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
+| Squirrel | 候选列表排列 | `style/candidate_list_layout` | enum | ComboBox | stacked/linear；已选主题的 candidate_list_layout 优先于全局 style [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
+| Squirrel | 文字方向 | `style/text_orientation` | enum | ComboBox | horizontal/vertical；已选主题的 text_orientation 优先于全局 style [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
 | Squirrel | 行内预编辑 | `style/inline_preedit` | boolean | CheckBox |  [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
 | Squirrel | 行内候选 | `style/inline_candidate` | boolean | CheckBox |  [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
 | Squirrel | 半透明背景 | `style/translucency` | boolean | CheckBox |  [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209) |
@@ -72,7 +72,7 @@
 | Squirrel | 夜间候选主题 | `style/color_scheme_dark` | string | 主题选择 | 可选，跟随系统深浅色 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/data/squirrel.yaml#L31) |
 | Squirrel | 按应用覆盖选项 | `app_options/{bundle_id}/{option}` | boolean | 应用列表 + 开关 | 动态选项名；macOS bundle ID，不是 exe 名 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/data/squirrel.yaml#L393) |
 | Squirrel | 强调文字颜色 | `preset_color_schemes/{theme}/accent_text_color` | color | 颜色选择 + 原始色值 | 按 Squirrel 色值编码读写，不直接写 CSS 色串 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L246) |
-| Squirrel | 背景颜色 | `preset_color_schemes/{theme}/back_color` | color | 颜色选择 + 原始色值 | 按 Squirrel 色值编码读写，不直接写 CSS 色串 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L246) |
+| Squirrel | 背景颜色 | `preset_color_schemes/{theme}/back_color` | color | 颜色选择 + 原始色值 | 鼠须管接收 0xBBGGRR 或 0xAABBGGRR，六位默认不透明 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L246) |
 | Squirrel | 边框颜色 | `preset_color_schemes/{theme}/border_color` | color | 颜色选择 + 原始色值 | 按 Squirrel 色值编码读写，不直接写 CSS 色串 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L246) |
 | Squirrel | 候选背景颜色 | `preset_color_schemes/{theme}/candidate_back_color` | color | 颜色选择 + 原始色值 | 按 Squirrel 色值编码读写，不直接写 CSS 色串 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L246) |
 | Squirrel | 候选文字颜色 | `preset_color_schemes/{theme}/candidate_text_color` | color | 颜色选择 + 原始色值 | 按 Squirrel 色值编码读写，不直接写 CSS 色串 [源码](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L246) |

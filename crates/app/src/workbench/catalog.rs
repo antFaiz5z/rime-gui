@@ -93,7 +93,13 @@ fn setting_row(state: &Workbench, setting: &SettingMetadata) -> SettingRowData {
     let writable = writable_scope(setting);
     let guided = matches!(
         setting.id.as_str(),
-        "engine-004" | "engine-042" | "engine-097" | "engine-121"
+        "engine-004"
+            | "engine-042"
+            | "engine-097"
+            | "engine-121"
+            | "squirrel.style/candidate_list_layout"
+            | "squirrel.style/text_orientation"
+            | "squirrel.preset_color_schemes/{theme}/back_color"
     );
     let editable = state.sample_mode() && (writable.is_some() || (guided && !state.busy));
     let kind = if guided && editable {

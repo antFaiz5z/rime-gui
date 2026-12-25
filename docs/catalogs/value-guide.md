@@ -138,6 +138,8 @@ tips 的旧别名。勿新增相互冲突的两个键。
 | `stacked` | 逐行排列 | 候选项在面板中按行堆叠 |
 | `linear` | 单行排列 | 候选项在面板中连续排列 |
 
+所选主题内的同名字段优先于全局外观设置。 [鼠须管主题布局读取](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L265-L268)
+
 依据 [squirrel.style/candidate_list_layout 上游实现](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209)。
 
 ### 文字方向 · squirrel.style/text_orientation
@@ -148,6 +150,8 @@ tips 的旧别名。勿新增相互冲突的两个键。
 | --- | --- | --- |
 | `horizontal` | 横排文字 | 文字横向书写 |
 | `vertical` | 竖排文字 | 文字竖向书写，需检查与布局设置的组合 |
+
+所选主题内的同名字段优先于全局外观设置。 [鼠须管主题文字方向读取](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L265-L268)
 
 依据 [squirrel.style/text_orientation 上游实现](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelTheme.swift#L209)。
 
@@ -716,7 +720,7 @@ force_dword 为底层上限标记，显示在兼容说明中，普通简化设�
 | 夜间候选主题 · squirrel.style/color_scheme_dark | `style/color_scheme_dark` | `string` | 自由文本或动态资源标识，从已安装资源中选择并保留未知值。可选，跟随系统深浅色 |
 | 按应用覆盖选项 · squirrel.app_options/{bundle_id}/{option} | `app_options/{bundle_id}/{option}` | `boolean` | true 开启“按应用覆盖选项”，false 关闭此功能。动态选项名；macOS bundle ID，不是 exe 名 |
 | 强调文字颜色 · squirrel.preset_color_schemes/{theme}/accent_text_color | `preset_color_schemes/{theme}/accent_text_color` | `color` | 颜色选择器。显示颜色及实际引擎色值，遵循此前端的通道顺序和透明度规则。 |
-| 背景颜色 · squirrel.preset_color_schemes/{theme}/back_color | `preset_color_schemes/{theme}/back_color` | `color` | 颜色选择器。显示颜色及实际引擎色值，遵循此前端的通道顺序和透明度规则。 |
+| 背景颜色 · squirrel.preset_color_schemes/{theme}/back_color | `preset_color_schemes/{theme}/back_color` | `color` | 鼠须管接受 `0xBBGGRR` 和 `0xAABBGGRR`，六位原值默认不透明。预览显示红、绿、蓝和透明度。 |
 | 边框颜色 · squirrel.preset_color_schemes/{theme}/border_color | `preset_color_schemes/{theme}/border_color` | `color` | 颜色选择器。显示颜色及实际引擎色值，遵循此前端的通道顺序和透明度规则。 |
 | 候选背景颜色 · squirrel.preset_color_schemes/{theme}/candidate_back_color | `preset_color_schemes/{theme}/candidate_back_color` | `color` | 颜色选择器。显示颜色及实际引擎色值，遵循此前端的通道顺序和透明度规则。 |
 | 候选文字颜色 · squirrel.preset_color_schemes/{theme}/candidate_text_color | `preset_color_schemes/{theme}/candidate_text_color` | `color` | 颜色选择器。显示颜色及实际引擎色值，遵循此前端的通道顺序和透明度规则。 |

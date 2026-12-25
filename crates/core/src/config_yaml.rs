@@ -210,6 +210,18 @@ fn scalar(text: &str) -> Result<ConfigValue, YamlError> {
     }
 }
 
+fn scalar_at(path: &str, text: &str) -> Result<ConfigValue, YamlError> {
+    // 前端用字符串接口读取色值；保留十六进制拼写和显式透明度。
+    if path.ends_with("_color")
+        && let Some(digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"))
+        && matches!(digits.len(), 3 | 4 | 6 | 8)
+        && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
+    {
+        return Ok(ConfigValue::String(text.into()));
+    }
+    scalar(text)
+}
+
 fn quoted(s: &str) -> String {
     format!(
         "\"{}\"",
@@ -292,7 +304,7 @@ pub fn patch_value(source: &str, key: &str) -> Result<Option<ConfigValue>, YamlE
     children
         .iter()
         .find(|e| e.key == key)
-        .map(|e| scalar(&source[e.value.clone()]))
+        .map(|e| scalar_at(key, &source[e.value.clone()]))
         .transpose()
 }
 
@@ -307,7 +319,7 @@ pub fn edit_patch(
     let existing = children.iter().find(|e| e.key == key);
     let mut output = text.to_owned();
     if let Some(entry) = existing {
-        let original = scalar(&text[entry.value.clone()])?;
+        let original = scalar_at(key, &text[entry.value.clone()])?;
         let unchanged = matches!(action, PatchEdit::Set(value) if value == &original);
         if !unchanged && text[entry.value.clone()].contains('\n') {
             for line in text[entry.value.clone()].lines() {
@@ -440,7 +452,7 @@ pub fn compiled_value(source: &str, key: &str) -> Result<Option<ConfigValue>, Ya
                 let end = lines.get(next).map_or(source.len(), |line| line.0);
                 return structured::parse(&source[start..end]).map(Some);
             }
-            return scalar(value).map(Some);
+            return scalar_at(key, value).map(Some);
         }
         if !value.is_empty() {
             return Err(error("目标父节点不是可定位的块映射"));
@@ -471,7 +483,7 @@ pub fn patch_fields(source: &str) -> Result<Vec<(String, ConfigValue)>, YamlErro
     let (_, children) = patch_entries(source, &parsed, "__extract_probe__")?;
     children
         .into_iter()
-        .map(|e| Ok((e.key.clone(), scalar(&source[e.value.clone()])?)))
+        .map(|e| Ok((e.key.clone(), scalar_at(&e.key, &source[e.value.clone()])?)))
         .collect()
 }
 
