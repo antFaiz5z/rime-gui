@@ -156,6 +156,7 @@ fn user_data(path: &str) -> bool {
             || part.ends_with(".userdb.kct")
             || part.ends_with(".custom.yaml")
             || part == "installation.yaml"
+            || part == "custom_phrase.txt"
             || part == "sync"
             || part == "build"
     })
@@ -191,13 +192,15 @@ impl Manifest {
             return Err("资源清单版本或目标标识无效".into());
         }
         for (id, resource) in &self.resources {
-            let source = resource
+            let local_dictionary = resource.kind == ResourceKind::Dictionary
+                && resource.source_url == "local:dictionary";
+            let authority = resource
                 .source_url
                 .strip_prefix("https://")
-                .ok_or("资源来源需为已核实的 HTTPS 地址")?;
-            let authority = source.split('/').next().unwrap_or("");
+                .and_then(|source| source.split('/').next())
+                .unwrap_or_default();
             if !identifier(id)
-                || authority.is_empty()
+                || (!local_dictionary && authority.is_empty())
                 || authority.contains(['@', '?', '#'])
                 || resource.source_url.contains(['?', '#'])
                 || resource

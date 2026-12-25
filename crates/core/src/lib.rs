@@ -13,8 +13,13 @@ pub mod phrase_exchange;
 pub mod recipe_catalog;
 pub mod recipe_staging;
 pub mod resource_manifest;
+pub mod resource_plan;
+pub mod resource_removal;
+pub mod scheme_selection;
 pub mod settings_catalog;
 pub mod spelling_rules;
+pub mod static_dictionary;
+pub mod user_dictionary;
 
 use std::{fs, path::Path};
 

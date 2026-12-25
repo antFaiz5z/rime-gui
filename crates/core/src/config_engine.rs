@@ -89,10 +89,73 @@ impl EngineCompiler {
         schema_id: &str,
         required: &EngineIdentity,
     ) -> Result<CompiledPreview, EngineError> {
+        self.compile_with_assets(sources, &BTreeMap::new(), schema_id, required)
+    }
+
+    /// 只将试编译需要的纯文本资源放进工作副本，脚本和模型不在此接口中执行。
+    pub fn compile_with_assets(
+        &self,
+        sources: &BTreeMap<String, String>,
+        assets: &BTreeMap<String, Vec<u8>>,
+        schema_id: &str,
+        required: &EngineIdentity,
+    ) -> Result<CompiledPreview, EngineError> {
+        self.compile_checked(sources, assets, schema_id, required, None)
+    }
+
+    /// 即使当前方案还未挂载词典，也让引擎真正构建对应词表。
+    pub(crate) fn validate_dictionary(
+        &self,
+        sources: &BTreeMap<String, String>,
+        assets: &BTreeMap<String, Vec<u8>>,
+        dictionary: &str,
+        required: &EngineIdentity,
+    ) -> Result<(), EngineError> {
+        const PROBE: &str = "rime_gui_dictionary_probe";
+        let path = format!("{PROBE}.schema.yaml");
+        if dictionary.is_empty()
+            || dictionary.contains("..")
+            || !dictionary
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+            || !sources.contains_key(&format!("{dictionary}.dict.yaml"))
+            || sources.contains_key(&path)
+        {
+            return Err(EngineError::UnsafeSource);
+        }
+        let mut probe = sources.clone();
+        probe.insert(path, format!(
+            "schema:\n  schema_id: {PROBE}\n  name: Dictionary Probe\n  version: '1'\nengine:\n  translators:\n    - table_translator\ntranslator:\n  dictionary: '{dictionary}'\n  enable_user_dict: false\n"
+        ));
+        self.compile_checked(
+            &probe,
+            assets,
+            PROBE,
+            required,
+            Some(&format!("{dictionary}.table.bin")),
+        )?;
+        Ok(())
+    }
+
+    fn compile_checked(
+        &self,
+        sources: &BTreeMap<String, String>,
+        assets: &BTreeMap<String, Vec<u8>>,
+        schema_id: &str,
+        required: &EngineIdentity,
+        artifact: Option<&str>,
+    ) -> Result<CompiledPreview, EngineError> {
         if &self.identity != required || required.version == "unknown" {
             return Err(EngineError::IncompatibleEngine);
         }
         validate_sources(sources, schema_id)?;
+        if assets.iter().any(|(name, bytes)| {
+            !matches!(name.as_str(), "essay.txt" | "custom_phrase.txt")
+                || bytes.len() > 8 * 1024 * 1024
+                || std::str::from_utf8(bytes).is_err()
+        }) {
+            return Err(EngineError::UnsafeSource);
+        }
         let workspace = tempfile::tempdir()?;
         let user = workspace.path().join("user");
         let shared = workspace.path().join("shared");
@@ -102,6 +165,9 @@ impl EngineCompiler {
         }
         for (name, content) in sources {
             fs::write(user.join(name), content)?;
+        }
+        for (name, bytes) in assets {
+            fs::write(user.join(name), bytes)?;
         }
         let mut child = Command::new(&self.executable)
             .arg("--compile")
@@ -144,6 +210,12 @@ impl EngineCompiler {
         if !output.is_file() || fs::symlink_metadata(&output)?.file_type().is_symlink() {
             return Err(EngineError::MissingOutput);
         }
+        if let Some(artifact) = artifact
+            && !fs::symlink_metadata(staging.join(artifact))
+                .is_ok_and(|file| file.is_file() && file.len() > 0)
+        {
+            return Err(EngineError::MissingOutput);
+        }
         let compiled_yaml = fs::read_to_string(output)?;
         Ok(CompiledPreview {
             identity: self.identity.clone(),
@@ -178,8 +250,20 @@ fn validate_sources(
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
             || name.contains("..")
-            || content.len() > 1024 * 1024
+            || content.len() > 8 * 1024 * 1024
         {
+            return Err(EngineError::UnsafeSource);
+        }
+        // 固定配方的已审阅原文可以包含标点映射、声明式拼写规则和内置组件名。
+        if crate::recipe_catalog::reviewed_source(name, content.as_bytes()) {
+            continue;
+        }
+        let content = if name.ends_with(".dict.yaml") {
+            crate::static_dictionary::header_text(content).unwrap_or(content)
+        } else {
+            content
+        };
+        if content.len() > 1024 * 1024 {
             return Err(EngineError::UnsafeSource);
         }
         // 拒绝执行模块和所有可配置外部路径；引用仅允许工作副本中的配置 ID。

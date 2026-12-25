@@ -3709,9 +3709,12 @@ name = "rime-gui-core"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "curl",
+ "git2",
  "rime-plum",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

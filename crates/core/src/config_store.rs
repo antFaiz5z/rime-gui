@@ -1,4 +1,7 @@
 //! 配置源的快照及带恢复日志的文件事务。
+mod resource;
+pub use resource::ResourceUpdate;
+
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -89,6 +92,8 @@ struct Journal {
     version: u32,
     changes: Vec<Change>,
     previous_expected: BTreeMap<String, Option<Vec<u8>>>,
+    #[serde(default)]
+    resources: Option<resource::ResourceJournal>,
 }
 
 static ROOTS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
@@ -399,11 +404,21 @@ impl Store {
         self.apply_until(changes, None)
     }
     fn apply_until(&self, changes: &[Change], stop: Option<usize>) -> Result<Snapshot> {
-        self.apply_with_backup(changes, stop, save)
+        self.apply_transaction(changes, None, stop, save)
     }
+    #[cfg(test)]
     fn apply_with_backup(
         &self,
         changes: &[Change],
+        stop: Option<usize>,
+        backup: impl FnOnce(&Path, &Snapshot) -> Result<()>,
+    ) -> Result<Snapshot> {
+        self.apply_transaction(changes, None, stop, backup)
+    }
+    fn apply_transaction(
+        &self,
+        changes: &[Change],
+        resources: Option<resource::ResourceJournal>,
         stop: Option<usize>,
         backup: impl FnOnce(&Path, &Snapshot) -> Result<()>,
     ) -> Result<Snapshot> {
@@ -426,7 +441,8 @@ impl Store {
                 return Err(StoreError::Conflict(change.file.clone()));
             }
         }
-        if changes.iter().all(|c| c.before == c.after) {
+        let config_changed = changes.iter().any(|c| c.before != c.after);
+        if !config_changed && resources.is_none() {
             return Ok(before);
         }
         let initial = self.initial()?;
@@ -435,19 +451,18 @@ impl Store {
         {
             return Err(StoreError::InvalidSnapshot);
         }
-        before.kind = "before-change".into();
-        backup(&self.state.join(format!("{}.json", before.id)), &before)?;
-        if initial.is_none() {
-            save(&self.state.join("initial.json"), &before)?;
+        if config_changed {
+            before.kind = "before-change".into();
+            backup(&self.state.join(format!("{}.json", before.id)), &before)?;
+            if initial.is_none() {
+                save(&self.state.join("initial.json"), &before)?;
+            }
         }
         let changes: Vec<_> = changes
             .iter()
             .filter(|c| c.before != c.after)
             .cloned()
             .collect();
-        if changes.is_empty() {
-            return Ok(before);
-        }
         let previous_expected = self.last_expected()?;
         save(
             &self.state.join("journal.json"),
@@ -456,8 +471,12 @@ impl Store {
                 baseline: before.clone(),
                 version: 1,
                 changes: changes.clone(),
+                resources: resources.clone(),
             },
         )?;
+        if let Some(resources) = &resources {
+            resources.write_files(self, stop)?;
+        }
         let mut expected = before.files.clone();
         for (index, c) in changes.iter().enumerate() {
             for (name, content) in &expected {
@@ -465,7 +484,7 @@ impl Store {
                     return Err(StoreError::Conflict(name.clone()));
                 }
             }
-            if stop == Some(index) {
+            if resources.is_none() && stop == Some(index) {
                 return Err(StoreError::PendingRecovery);
             }
             if read_optional(&self.root.join(&c.file))? != c.before {
@@ -474,15 +493,25 @@ impl Store {
             self.write(&c.file, c.after.as_deref())?;
             expected.insert(c.file.clone(), c.after.clone());
         }
-        let mut latest_files = previous_expected;
-        latest_files.extend(expected);
-        let latest = Snapshot {
-            version: 1,
-            id: id(),
-            kind: "applied".into(),
-            files: latest_files,
-        };
-        save(&self.state.join("latest.json"), &latest)?;
+        if let Some(resources) = &resources {
+            for (name, content) in &expected {
+                if read_optional(&self.root.join(name))? != *content {
+                    return Err(StoreError::Conflict(name.clone()));
+                }
+            }
+            resources.commit(self)?;
+        }
+        if config_changed {
+            let mut latest_files = previous_expected;
+            latest_files.extend(expected);
+            let latest = Snapshot {
+                version: 1,
+                id: id(),
+                kind: "applied".into(),
+                files: latest_files,
+            };
+            save(&self.state.join("latest.json"), &latest)?;
+        }
         remove_durable(&self.state.join("journal.json"))?;
         Ok(before)
     }
@@ -511,6 +540,9 @@ impl Store {
         if journal.version != 1 || journal.changes.iter().any(|c| !valid_filename(&c.file)) {
             return Err(StoreError::InvalidSnapshot);
         }
+        if let Some(resources) = &journal.resources {
+            resources.check_recovery(self)?;
+        }
         for c in &journal.changes {
             let current = read_optional(&self.root.join(&c.file))?;
             if current != c.before && current != c.after {
@@ -527,15 +559,20 @@ impl Store {
             }
             self.write(&c.file, c.before.as_deref())?;
         }
-        let mut files = journal.previous_expected;
-        files.extend(journal.baseline.files);
-        let restored = Snapshot {
-            version: 1,
-            id: id(),
-            kind: "recovered".into(),
-            files,
-        };
-        save(&self.state.join("latest.json"), &restored)?;
+        if let Some(resources) = &journal.resources {
+            resources.recover(self)?;
+        }
+        if !journal.changes.is_empty() {
+            let mut files = journal.previous_expected;
+            files.extend(journal.baseline.files);
+            let restored = Snapshot {
+                version: 1,
+                id: id(),
+                kind: "recovered".into(),
+                files,
+            };
+            save(&self.state.join("latest.json"), &restored)?;
+        }
         remove_durable(&path)?;
         Ok(())
     }

@@ -354,6 +354,21 @@ impl DeploymentBook {
         self.release_maintenance(&token);
         Ok(())
     }
+    /// 资源有变更时，旧的编译证据和部署请求不能用于新资源版本。
+    pub fn invalidate_after_resource_edit(
+        &mut self,
+        token: Maintenance,
+    ) -> Result<(), DeploymentError> {
+        self.check_maintenance(&token)?;
+        let directory = token.target.directory();
+        self.saved
+            .retain(|target, _| target.directory() != directory);
+        self.confirmed
+            .retain(|target, _| target.directory() != directory);
+        self.suspended.insert(directory.to_path_buf());
+        self.release_maintenance(&token);
+        Ok(())
+    }
     fn release_maintenance(&mut self, token: &Maintenance) {
         self.paused.remove(token.target.directory());
         *self
