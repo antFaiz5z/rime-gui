@@ -1,0 +1,109 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+// 学习库交换由兼容适配器处理，预览资格与安全访问状态来自调用方。
+export component UserDictionaryPanel inherits Rectangle {
+    in-out property <string> input-path;
+    in-out property <string> output-path;
+    in-out property <bool> snapshot;
+    in property <string> summary;
+    in property <bool> busy;
+    in property <bool> can-apply;
+    in property <bool> can-write;
+    callback preview(string, bool);
+    callback apply();
+    callback backup(string);
+    callback exported(string);
+    callback cancelled();
+    callback invalidated();
+    changed input-path => { root.invalidated(); }
+    changed snapshot => { root.invalidated(); }
+    public function focus-entry() { input-file.focus(); }
+    public function reset-paths() {
+        root.input-path = "";
+        root.output-path = "";
+        root.snapshot = false;
+    }
+    min-height: 430px;
+    accessible-role: groupbox;
+    accessible-label: "个人学习词库交换";
+    VerticalLayout {
+        padding: 20px; spacing: 10px;
+        Text {
+            text: "个人学习词库"; color: Theme.text;
+            font-size: 18px; font-weight: 600;
+        }
+        Text {
+            text: "当前操作使用隔离工作区。导入前先确认兼容工具、安全访问条件和可读备份。";
+            color: Theme.muted; font-size: 12px; wrap: word-wrap;
+        }
+        VisualChoice {
+            model: ["用户词典 TSV", "合并学习库快照"];
+            current-index: root.snapshot ? 1 : 0;
+            enabled: !root.busy;
+            accessible-label: "学习词库导入类型";
+            selected(index) => { root.snapshot = index == 1; }
+        }
+        Text {
+            text: root.snapshot
+                ? "快照导入会合并学习记录，合并结果受引擎规则影响。导入前保留当前学习库备份。"
+                : "UTF-8 制表符文本依次为词条、编码、提交次数。提交次数用于保留学习统计，预览将检查各行格式。";
+            color: Theme.muted; font-size: 12px; wrap: word-wrap;
+        }
+        input-file := VisualInput {
+            text <=> root.input-path;
+            input-label: "导入学习词库文件的完整路径";
+            placeholder-text: "导入文件的完整路径";
+            enabled: !root.busy;
+        }
+        WorkbenchButton {
+            label: "预览导入";
+            active: !root.busy && root.input-path != "";
+            clicked => { root.preview(root.input-path, root.snapshot); }
+        }
+        ScrollView {
+            vertical-stretch: 1; min-height: 85px;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            Text {
+                text: root.summary; color: Theme.text;
+                font-size: 12px; wrap: word-wrap;
+            }
+        }
+        Text {
+            text: "导出或备份到新文件";
+            color: Theme.text; font-size: 12px; font-weight: 600;
+        }
+        VisualInput {
+            text <=> root.output-path;
+            input-label: "学习词库导出或快照备份的完整路径";
+            placeholder-text: "尚不存在的完整文件路径";
+            enabled: !root.busy;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton {
+                label: "取消"; active: !root.busy;
+                clicked => { root.cancelled(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton {
+                label: "备份快照";
+                active: root.can-write && !root.busy && root.output-path != "";
+                clicked => { root.backup(root.output-path); }
+            }
+            WorkbenchButton {
+                label: "导出 TSV";
+                active: root.can-write && !root.busy && root.output-path != "";
+                clicked => { root.exported(root.output-path); }
+            }
+            WorkbenchButton {
+                label: root.snapshot ? "确认合并" : "确认导入";
+                emphasized: true; active: root.can-apply && !root.busy;
+                clicked => { root.apply(); }
+            }
+        }
+    }
+}

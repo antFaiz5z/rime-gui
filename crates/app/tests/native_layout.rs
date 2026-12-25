@@ -259,6 +259,48 @@ fn check_recovery_preview(window: &WorkbenchWindow) {
     println!("Native saved-config backup and click-away recovery preview passed");
 }
 
+fn check_resource_dialogs(window: &WorkbenchWindow, directory: &std::path::Path) {
+    let phrases = directory.join("sample-phrases.txt");
+    let exported = directory.join("exported-phrases.txt");
+    fs::write(&phrases, "词条\tci tiao\t1\n").unwrap();
+    window.invoke_navigate(1);
+    window.invoke_section(1);
+    window.invoke_open_resource("custom_phrase.txt".into(), "导入与导出".into());
+    assert!(window.get_dialog_open());
+    window.invoke_phrase_preview(phrases.to_str().unwrap().into(), 0, 1, 1);
+    assert!(
+        window.get_phrase_can_apply(),
+        "{}",
+        window.get_phrase_status()
+    );
+    window.invoke_phrase_export(exported.to_str().unwrap().into());
+    assert_eq!(fs::read(phrases).unwrap(), fs::read(exported).unwrap());
+    click(window, 28.0, 65.0);
+    assert!(!window.get_dialog_open());
+    assert!(!window.get_phrase_can_apply());
+
+    let dictionary = directory.join("native-test.dict.yaml");
+    fs::write(
+        &dictionary,
+        "---\nname: native_fixture\nversion: '1'\n...\n例\tli\n",
+    )
+    .unwrap();
+    window.invoke_section(0);
+    window.invoke_open_resource("".into(), "导入词典".into());
+    assert!(window.get_dialog_open());
+    window.invoke_dictionary_resource_preview(dictionary.to_str().unwrap().into(), true);
+    assert!(
+        window
+            .get_resource_preview()
+            .contains("translator/dictionary = native_fixture")
+    );
+    click(window, 28.0, 65.0);
+    assert!(!window.get_dialog_open());
+    assert!(!window.get_resource_can_apply());
+    window.invoke_navigate(3);
+    println!("Native phrase and dictionary previews, export and cancel passed");
+}
+
 fn check_about_roundtrip(window: &WorkbenchWindow, directory: &std::path::Path) {
     let physical = window.window().size();
     let scale = window.window().scale_factor();
@@ -423,6 +465,7 @@ fn main() {
                 check_workbench_controls(&window);
                 check_catalog_navigation(&window);
                 check_recovery_preview(&window);
+                check_resource_dialogs(&window, &directory);
                 check_about_roundtrip(&window, &directory);
                 if check_guided { check_guided_settings(&window, &directory); }
                 if check_auto {

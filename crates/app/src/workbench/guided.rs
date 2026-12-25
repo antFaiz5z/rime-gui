@@ -13,7 +13,7 @@ use rime_gui_core::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{Sample, Workbench, appearance, bindings, field, refresh_and_schedule};
+use super::{Sample, Workbench, appearance, bindings, field, refresh_and_schedule, resources};
 use crate::{BindingRowData, WorkbenchWindow};
 
 const SAMPLE_SCHEMA: &str = r#"schema:
@@ -135,6 +135,27 @@ impl ResourceCatalog for SampleResources {
     fn learning(&self, id: &str) -> Option<&LearningDatabase> {
         (self.learning.id == id).then_some(&self.learning)
     }
+}
+
+fn dictionary_choices(sample: &Sample) -> Vec<&str> {
+    DICTIONARIES
+        .into_iter()
+        .chain(resources::dictionary_ids(sample).filter(|id| !DICTIONARIES.contains(id)))
+        .collect()
+}
+
+fn dictionary_catalog(sample: &Sample) -> SampleResources {
+    let mut catalog = SampleResources::default();
+    for (file, source) in &sample.sources {
+        if file.ends_with(".dict.yaml")
+            && let Ok(dictionary) = rime_gui_core::static_dictionary::inspect(source.as_bytes())
+        {
+            catalog
+                .dictionaries
+                .insert(dictionary.metadata.id.clone(), dictionary.metadata);
+        }
+    }
+    catalog
 }
 
 fn current(sample: &Sample, path: &str) -> Result<Option<ConfigValue>, String> {
@@ -438,15 +459,16 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
                 }),
             8 => current(sample, "translator").map(|value| {
                 let value = value.unwrap_or(ConfigValue::EmptyMap);
+                let dictionaries = dictionary_choices(sample);
                 window.set_dictionary_items(model(
-                    DICTIONARIES
+                    dictionaries
                         .iter()
                         .map(|id| SharedString::from(*id))
                         .collect(),
                 ));
                 window.set_dictionary_index(
                     map_string(&value, "dictionary")
-                        .and_then(|id| DICTIONARIES.iter().position(|item| *item == id))
+                        .and_then(|id| dictionaries.iter().position(|item| *item == id))
                         .map_or(-1, |index| index as i32),
                 );
                 window.set_dictionary_user(
@@ -604,12 +626,12 @@ pub(super) fn bind(window: &WorkbenchWindow, state: &Rc<RefCell<Workbench>>) {
                 }
                 let original = current(sample, &instance)?.unwrap_or(ConfigValue::EmptyMap);
                 let selection = Selection {
-                    dictionary: choice(&DICTIONARIES, selected)?.into(),
+                    dictionary: choice(&dictionary_choices(sample), selected)?.into(),
                     user_dict: user_dict.to_string(),
                     enable_user_dict: enabled,
                 };
                 Ok(dictionary_settings::plan(
-                    &SampleResources::default(),
+                    &dictionary_catalog(sample),
                     &instance,
                     &original,
                     &selection,

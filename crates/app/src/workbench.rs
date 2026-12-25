@@ -14,6 +14,8 @@ mod automatic;
 mod bindings;
 mod catalog;
 mod guided;
+mod learning;
+mod phrases;
 mod recovery;
 mod resources;
 
@@ -48,6 +50,9 @@ pub struct Workbench {
     flight: Option<InFlightDraft>,
     saved_by_job: bool,
     deploy_issue: Option<&'static str>,
+    phrases: phrases::Dialog,
+    selected_dictionary: Option<String>,
+    resource_cancel: Option<Arc<AtomicBool>>,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
 
@@ -74,6 +79,8 @@ struct Sample {
     deployments: DeploymentBook,
     sources: BTreeMap<String, String>,
     recovery_blocked: bool,
+    resource_review: Option<resources::Review>,
+    learning: learning::Learning,
 }
 const NAMES: [&str; 3] = [
     "default.custom.yaml",
@@ -96,8 +103,11 @@ impl Workbench {
             let fixture = tempfile::tempdir().map_err(|e| e.to_string())?;
             let root = fixture.path().join("user");
             std::fs::create_dir(&root).map_err(|e| e.to_string())?;
-            std::fs::write(root.join(NAMES[0]), "patch:\n  menu/page_size: 5\n")
-                .map_err(|e| e.to_string())?;
+            std::fs::write(
+                root.join(NAMES[0]),
+                "patch:\n  menu/page_size: 5\n  schema_list:\n    - schema: synthetic\n",
+            )
+            .map_err(|e| e.to_string())?;
             let store =
                 Store::open(&root, fixture.path().join("state")).map_err(|e| e.to_string())?;
             let target = ConfigTarget::new(&store, Frontend::Squirrel, "synthetic", "workbench")
@@ -111,6 +121,8 @@ impl Workbench {
                 draft: Draft::new(plan),
                 deployments: DeploymentBook::default(),
                 recovery_blocked: false,
+                resource_review: None,
+                learning: learning::Learning::default(),
                 sources: guided::sample_sources(),
             })
         } else {
@@ -141,6 +153,9 @@ impl Workbench {
             flight: None,
             saved_by_job: false,
             deploy_issue: None,
+            phrases: phrases::Dialog::default(),
+            selected_dictionary: None,
+            resource_cancel: None,
         })
     }
 
@@ -670,6 +685,8 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     render_recovery(window, state);
     render_about(window, state);
     window.set_resource_rows(Rc::new(VecModel::from(resources::rows(state))).into());
+    resources::render(window, state);
+    learning::render(window, state);
     let can_apply = state.sample.as_ref().is_some_and(|sample| {
         sample.draft.plan.is_some() && !sample.recovery_blocked && state.recovery.review.is_none()
     });
@@ -1108,6 +1125,8 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
     handler!(on_section, |s: &mut Workbench, value: i32| {
         s.section = value;
     });
+    resources::bind(window, state.clone());
+    learning::bind(window, state.clone());
     handler!(
         on_search,
         |s: &mut Workbench, value: slint::SharedString| {
@@ -1490,7 +1509,11 @@ fn start_job(
     draft.undo.clear();
     draft.redo.clear();
     state.flight = Some(InFlightDraft {
-        submitted: draft.edits.clone(),
+        submitted: if consumes_draft {
+            draft.edits.clone()
+        } else {
+            DraftEdits::new()
+        },
         draft,
         confirmed: sample.deployments.confirmed(&sample.target).cloned(),
     });
@@ -1527,6 +1550,7 @@ fn poll_job(
                 current.sample = job.sample;
                 current.busy = false;
                 current.active_auto = None;
+                current.resource_cancel = None;
                 if let Some(issue) = job.deploy_issue {
                     current.automatic.pause(issue);
                 } else if job.saved_by_job {
@@ -1556,6 +1580,7 @@ fn poll_job(
                 let mut current = state.borrow_mut();
                 current.busy = false;
                 current.active_auto = None;
+                current.resource_cancel = None;
                 current.automatic.pause("自动部署已暂停 · 任务中止");
                 current.status = "隔离配置任务已中止".into();
                 if let Some(window) = window.upgrade() {

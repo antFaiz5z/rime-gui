@@ -9,6 +9,7 @@ const USAGE: &str = "用法：rime-gui [--config-dir <目录> | --sample]";
 enum Launch {
     Help,
     Window(Option<PathBuf>, bool),
+    DownloadRecipe(String, PathBuf, bool),
 }
 
 fn launch_options(mut args: impl Iterator<Item = OsString>) -> Result<Launch, &'static str> {
@@ -24,6 +25,18 @@ fn launch_options(mut args: impl Iterator<Item = OsString>) -> Result<Launch, &'
             }
             _ => Err(USAGE),
         },
+        Some(flag)
+            if flag == "--internal-download-recipe" || flag == "--internal-download-assets" =>
+        {
+            match (args.next(), args.next(), args.next()) {
+                (Some(id), Some(path), None) => Ok(Launch::DownloadRecipe(
+                    id.into_string().map_err(|_| USAGE)?,
+                    PathBuf::from(path),
+                    flag == "--internal-download-assets",
+                )),
+                _ => Err(USAGE),
+            }
+        }
         _ => Err(USAGE),
     }
 }
@@ -48,6 +61,24 @@ fn main() -> ExitCode {
         Ok(Launch::Help) => {
             println!("{USAGE}");
             ExitCode::SUCCESS
+        }
+        Ok(Launch::DownloadRecipe(id, path, reviewed)) => {
+            let result = if reviewed {
+                rime_gui_core::recipe_staging::download_reviewed_sources(&id, &path)
+            } else {
+                rime_gui_core::recipe_staging::download_checkouts(&id, &path).map(|_| ())
+            };
+            match result {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("松烟墨：{error}");
+                    if error == rime_gui_core::recipe_staging::GIT_DOWNLOAD_FAILED {
+                        ExitCode::from(3)
+                    } else {
+                        ExitCode::FAILURE
+                    }
+                }
+            }
         }
         Ok(Launch::Window(directory, sample)) => match run_window(directory, sample) {
             Ok(()) => ExitCode::SUCCESS,

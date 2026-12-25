@@ -301,7 +301,7 @@ mod tests {
         let path = sample._fixture.path().join("settings.rime-config.json");
         export_package(sample, &path, None).unwrap();
         let local = sample.store.root().join("default.custom.yaml");
-        let changed = b"patch:\n  menu/page_size: 8\n  custom/unknown: 'keep'\n";
+        let changed = b"patch:\n  menu/page_size: 8\n  schema_list:\n    - schema: synthetic\n  custom/unknown: 'keep'\n";
         std::fs::write(&local, changed).unwrap();
         let mut dialog = Dialog::default();
         dialog.import_package(sample, &path, false).unwrap();

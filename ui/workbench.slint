@@ -9,12 +9,18 @@ import { BindingRowData, BindingFindingData, BindingPanel } from "binding-compon
 import { DictionaryPanel } from "dictionary-components.slint";
 import { OpenccPanel } from "opencc-components.slint";
 import { SpellingPanel } from "spelling-components.slint";
+import { PhraseExchangePanel } from "phrase-exchange.slint";
+import { DictionaryResourcePanel } from "dictionary-resource.slint";
+import { UserDictionaryPanel } from "user-dictionary.slint";
 
 export { SettingRowData }
 export { AboutComponentData }
 export { BindingRowData, BindingFindingData }
 
-export struct ResourceRowData { name: string, summary: string, status: string }
+export struct ResourceRowData {
+    id: string, name: string, summary: string, status: string, action: string,
+    move-up: bool, move-down: bool,
+}
 
 component NavEntry inherits Rectangle {
     in property <image> icon;
@@ -171,6 +177,32 @@ export component WorkbenchWindow inherits Window {
     in property <int> draft-count;
     in property <[SettingRowData]> rows;
     in property <[ResourceRowData]> resource-rows;
+    in property <string> resource-preview;
+    in property <bool> resource-can-apply;
+    in property <bool> resource-removal;
+    in property <bool> dictionary-can-export;
+    in property <bool> learning-can-apply;
+    in property <bool> learning-can-write;
+    in property <[string]> phrase-lines;
+    in property <string> phrase-issues;
+    in property <string> phrase-status;
+    in property <bool> phrase-can-apply;
+    in property <bool> resource-busy;
+    callback resource-action(string, string) -> int;
+    callback resource-install();
+    callback resource-close();
+    callback phrase-preview(string, int, int, int);
+    callback phrase-saved(int, int, int);
+    callback phrase-export(string);
+    callback phrase-apply();
+    callback phrase-clear();
+    callback dictionary-resource-preview(string, bool);
+    callback dictionary-resource-export(string);
+    callback dictionary-resource-clear();
+    callback learning-preview(string, bool);
+    callback learning-apply();
+    callback learning-export(string, bool);
+    callback learning-clear();
     in property <string> preview-text;
     in property <string> inspector-title;
     in property <string> inspector-description;
@@ -351,7 +383,14 @@ export component WorkbenchWindow inherits Window {
         }
         if (closed == 3) { settings-entry.focus(); }
         if (closed == 4) { field-search.focus(); }
-        if (closed >= 6) { root.guided-close(); field-search.focus(); }
+        if (closed >= 6 && closed <= 11) { root.guided-close(); field-search.focus(); }
+        if (closed >= 12) {
+            root.resource-close();
+            if closed == 13 { phrase-pane.reset-paths(); }
+            if closed == 14 { dictionary-resource-pane.reset-paths(); }
+            if closed == 15 { learning-pane.reset-paths(); }
+            field-search.focus();
+        }
     }
 
     public function open-structured(id: string) -> bool {
@@ -365,6 +404,15 @@ export component WorkbenchWindow inherits Window {
         if result == 10 { menu-number.focus(); }
         if result == 11 { appearance-pane.focus-entry(); }
         return true;
+    }
+
+    public function open-resource(id: string, action: string) {
+        let dialog = root.resource-action(id, action);
+        if dialog != 0 { root.modal-kind = dialog; }
+        if dialog == 12 { resource-close-button.focus(); }
+        if dialog == 13 { phrase-pane.focus-entry(); }
+        if dialog == 14 { dictionary-resource-pane.focus-entry(); }
+        if dialog == 15 { learning-pane.focus-entry(); }
     }
 
     changed theme-preference => {
@@ -779,6 +827,21 @@ export component WorkbenchWindow inherits Window {
                                     Text { text: resource.summary; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
                                 }
                                 Text { text: resource.status; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                                if resource.move-up : WorkbenchButton {
+                                    label: "上移";
+                                    active: root.modal-kind == 0 && !root.resource-busy;
+                                    clicked => { root.resource-action(resource.id, "上移"); }
+                                }
+                                if resource.move-down : WorkbenchButton {
+                                    label: "下移";
+                                    active: root.modal-kind == 0 && !root.resource-busy;
+                                    clicked => { root.resource-action(resource.id, "下移"); }
+                                }
+                                if resource.action != "" : WorkbenchButton {
+                                    label: resource.action;
+                                    active: root.modal-kind == 0 && !root.resource-busy;
+                                    clicked => { root.open-resource(resource.id, resource.action); }
+                                }
                             }
                         }
                     }
@@ -1084,6 +1147,71 @@ export component WorkbenchWindow inherits Window {
                 remove-row(row) => { root.binding-operation("remove", row, 0, ""); }
                 accepted => { if root.guided-commit(6) { root.close-modal(); } }
                 cancelled => { root.close-modal(); }
+            }
+            Rectangle {
+                visible: root.modal-kind == 12;
+                VerticalLayout {
+                    padding: 20px; spacing: 10px;
+                    Text { text: root.resource-removal ? "资源移除计划" : "资源变更计划"; font-size: 18px; font-weight: 600; color: Theme.text; }
+                    ScrollView {
+                        vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                        content-width: self.visible-width;
+                        Text {
+                            width: parent.width;
+                            text: root.resource-preview; font-size: 12px; color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if !root.resource-busy && !root.resource-can-apply : Text {
+                        text: "执行需要完整计划和可用的隔离试编译工具。";
+                        font-size: 12px; color: Theme.muted; wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: end;
+                        resource-close-button := WorkbenchButton {
+                            label: "关闭"; clicked => { root.close-modal(); }
+                        }
+                        WorkbenchButton {
+                            label: root.resource-removal ? "确认移除" : "确认安装"; active: root.resource-can-apply;
+                            clicked => { root.resource-install(); }
+                        }
+                    }
+                }
+            }
+            phrase-pane := PhraseExchangePanel {
+                visible: root.modal-kind == 13;
+                preview-lines: root.phrase-lines;
+                issues: root.phrase-issues;
+                status-text: root.phrase-status != "" ? root.phrase-status : root.task-status;
+                can-apply: root.phrase-can-apply; busy: root.resource-busy;
+                preview(path, text, code, third) => { root.phrase-preview(path, text, code, third); }
+                saved(text, code, third) => { root.phrase-saved(text, code, third); }
+                accepted => { root.phrase-apply(); }
+                exported(path) => { root.phrase-export(path); }
+                cancelled => { root.close-modal(); }
+                invalidated => { if root.modal-kind == 13 { root.phrase-clear(); } }
+            }
+            dictionary-resource-pane := DictionaryResourcePanel {
+                visible: root.modal-kind == 14;
+                summary: root.resource-preview; busy: root.resource-busy;
+                can-apply: root.resource-can-apply; can-export: root.dictionary-can-export;
+                preview(path, mount) => { root.dictionary-resource-preview(path, mount); }
+                accepted => { root.resource-install(); }
+                exported(path) => { root.dictionary-resource-export(path); }
+                cancelled => { root.close-modal(); }
+                invalidated => { if root.modal-kind == 14 { root.dictionary-resource-clear(); } }
+            }
+            learning-pane := UserDictionaryPanel {
+                visible: root.modal-kind == 15;
+                summary: root.task-status;
+                busy: root.resource-busy; can-apply: root.learning-can-apply;
+                can-write: root.learning-can-write;
+                preview(path, snapshot) => { root.learning-preview(path, snapshot); }
+                apply => { root.learning-apply(); }
+                backup(path) => { root.learning-export(path, true); }
+                exported(path) => { root.learning-export(path, false); }
+                cancelled => { root.close-modal(); }
+                invalidated => { if root.modal-kind == 15 { root.learning-clear(); } }
             }
             opencc-pane := OpenccPanel {
                 visible: root.modal-kind == 7;

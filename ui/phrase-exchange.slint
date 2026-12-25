@@ -1,0 +1,126 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+// 映射和路径变化会使预览失效，执行资格由业务层提供。
+export component PhraseExchangePanel inherits Rectangle {
+    in-out property <string> import-path;
+    in-out property <string> export-path;
+    in-out property <int> text-column: 0;
+    in-out property <int> code-column: 1;
+    in-out property <int> third-kind: 1;
+    in property <[string]> preview-lines;
+    in property <string> issues;
+    in property <string> status-text;
+    in property <bool> can-apply;
+    in property <bool> busy;
+    callback preview(string, int, int, int);
+    callback saved(int, int, int);
+    callback accepted();
+    callback exported(string);
+    callback cancelled();
+    callback invalidated();
+    changed import-path => { root.invalidated(); }
+    changed text-column => { root.invalidated(); }
+    changed code-column => { root.invalidated(); }
+    changed third-kind => { root.invalidated(); }
+    public function focus-entry() { path-input.focus(); }
+    public function reset-paths() { root.import-path = ""; root.export-path = ""; }
+    min-height: 430px;
+    accessible-role: groupbox;
+    accessible-label: "自定义短语导入导出";
+    VerticalLayout {
+        padding: 20px; spacing: 10px;
+        Text { text: "自定义短语"; color: Theme.text; font-size: 18px; font-weight: 600; }
+        Text {
+            text: "使用 UTF-8 制表符文本。列从 1 开始编号，第三列可指定顺序或权重。";
+            color: Theme.muted; font-size: 12px; wrap: word-wrap;
+        }
+        path-input := VisualInput {
+            text <=> root.import-path;
+            input-label: "导入短语文件的完整路径";
+            placeholder-text: "导入文件的完整路径";
+            enabled: !root.busy;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "词条列"; color: Theme.text; font-size: 12px; }
+                VisualChoice {
+                    model: ["第 1 列", "第 2 列", "第 3 列"];
+                    current-index: root.text-column; enabled: !root.busy;
+                    accessible-label: "词条列";
+                    selected(index) => { root.text-column = index; }
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "编码列"; color: Theme.text; font-size: 12px; }
+                VisualChoice {
+                    model: ["第 1 列", "第 2 列", "第 3 列"];
+                    current-index: root.code-column; enabled: !root.busy;
+                    accessible-label: "编码列";
+                    selected(index) => { root.code-column = index; }
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: "第 3 列含义"; color: Theme.text; font-size: 12px; }
+                VisualChoice {
+                    model: ["保留原文", "候选顺序 · 整数", "词条权重 · 非负数"];
+                    current-index: root.third-kind; enabled: !root.busy;
+                    accessible-label: "第 3 列含义";
+                    selected(index) => { root.third-kind = index; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton {
+                label: "预览导入"; active: !root.busy && root.import-path != "";
+                clicked => { root.preview(root.import-path, root.text-column, root.code-column, root.third-kind); }
+            }
+            WorkbenchButton {
+                label: "读取已保存短语"; active: !root.busy;
+                clicked => { root.saved(root.text-column, root.code-column, root.third-kind); }
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1; min-height: 100px;
+            content-width: self.visible-width; horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: root.status-text; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                if root.issues != "" : Text {
+                    text: root.issues; color: Theme.text; font-size: 12px; wrap: word-wrap;
+                }
+                for line in root.preview-lines : Text {
+                    text: line; color: Theme.text; font-size: 12px; wrap: word-wrap;
+                }
+                if root.preview-lines.length >= 200 : Text {
+                    text: "预览展示前 200 条，确认与导出使用全部已验证内容。";
+                    color: Theme.muted; font-size: 12px; wrap: word-wrap;
+                }
+            }
+        }
+        VisualInput {
+            text <=> root.export-path; input-label: "导出短语文件的完整路径";
+            placeholder-text: "导出到尚不存在的完整文件路径"; enabled: !root.busy;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton { label: "取消"; active: !root.busy; clicked => { root.cancelled(); } }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton {
+                label: "导出文本"; active: root.can-apply && !root.busy && root.export-path != "";
+                clicked => { root.exported(root.export-path); }
+            }
+            WorkbenchButton {
+                label: "确认导入"; emphasized: true; active: root.can-apply && !root.busy;
+                clicked => { root.accepted(); }
+            }
+        }
+    }
+}

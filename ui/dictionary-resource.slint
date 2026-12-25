@@ -1,0 +1,110 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton, VisualInput } from "visual-controls.slint";
+import { VisualChoice } from "config-components.slint";
+
+// 源码导入和挂载共用变更预览，文件写入及试编译由调用方处理。
+export component DictionaryResourcePanel inherits Rectangle {
+    in-out property <string> import-path;
+    in-out property <string> export-path;
+    in-out property <bool> mount;
+    in property <string> summary;
+    in property <bool> busy;
+    in property <bool> can-apply;
+    in property <bool> can-export;
+    callback preview(string, bool);
+    callback accepted();
+    callback exported(string);
+    callback cancelled();
+    callback invalidated();
+    changed import-path => { root.invalidated(); }
+    changed mount => { root.invalidated(); }
+    public function focus-entry() { import-input.focus(); }
+    public function reset-paths() {
+        root.import-path = "";
+        root.export-path = "";
+        root.mount = false;
+    }
+    min-height: 390px;
+    accessible-role: groupbox;
+    accessible-label: "静态词典导入与源码导出";
+    VerticalLayout {
+        padding: 20px; spacing: 10px;
+        Text {
+            text: "静态词典"; color: Theme.text;
+            font-size: 18px; font-weight: 600;
+        }
+        Text {
+            text: "导入 UTF-8 编码的 .dict.yaml 源文件。预览将检查词典名称、依赖和同名文件。";
+            color: Theme.muted; font-size: 12px; wrap: word-wrap;
+        }
+        import-input := VisualInput {
+            text <=> root.import-path;
+            input-label: "导入词典源码的完整路径";
+            placeholder-text: "词典源文件的完整路径";
+            enabled: !root.busy;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "导入后使用"; color: Theme.text; font-size: 12px;
+                vertical-alignment: center;
+            }
+            VisualChoice {
+                model: ["仅安装词典", "挂载到当前方案"];
+                current-index: root.mount ? 1 : 0;
+                enabled: !root.busy;
+                accessible-label: "导入后的词典挂载方式";
+                horizontal-stretch: 1;
+                selected(index) => { root.mount = index == 1; }
+            }
+        }
+        Text {
+            text: root.mount
+                ? "挂载会修改当前方案的 translator/dictionary，确认前先试编译。"
+                : "安装后的词典可在常用配置的拼写与输入中选择。";
+            color: Theme.muted; font-size: 12px; wrap: word-wrap;
+        }
+        WorkbenchButton {
+            label: "预览导入"; active: !root.busy && root.import-path != "";
+            clicked => { root.preview(root.import-path, root.mount); }
+        }
+        ScrollView {
+            vertical-stretch: 1; min-height: 85px;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            Text {
+                text: root.summary; color: Theme.text;
+                font-size: 12px; wrap: word-wrap;
+            }
+        }
+        Text {
+            text: "导出已选择词典的原始源码";
+            color: Theme.text; font-size: 12px; font-weight: 600;
+        }
+        VisualInput {
+            text <=> root.export-path;
+            input-label: "导出词典源码的完整路径";
+            placeholder-text: "导出到尚不存在的完整文件路径";
+            enabled: !root.busy;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            WorkbenchButton {
+                label: "取消"; active: !root.busy;
+                clicked => { root.cancelled(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            WorkbenchButton {
+                label: "导出源码";
+                active: root.can-export && !root.busy && root.export-path != "";
+                clicked => { root.exported(root.export-path); }
+            }
+            WorkbenchButton {
+                label: "确认导入"; emphasized: true;
+                active: root.can-apply && !root.busy;
+                clicked => { root.accepted(); }
+            }
+        }
+    }
+}

@@ -10,7 +10,7 @@
 | [M1 配置核心](../openspec/changes/m1-build-config-core/proposal.md) | [读写与恢复](../openspec/changes/m1-build-config-core/tasks.md) | 隔离目录候选数 5→7→5，最小补丁、真实引擎对照编译、并发冲突与中断恢复均通过 | [配置核心已验收](validation/m1.md) |
 | [M2 桌面工作台](../openspec/changes/m2-build-desktop-shell/proposal.md) | [窗口与组件](../openspec/changes/m2-build-desktop-shell/tasks.md) | 五项导航、共用控件、日夜主题、部署状态和至少一个真实桌面的中文组合输入通过 | [macOS 阶段已验收](validation/m2.md) |
 | [M3 配置功能](../openspec/changes/m3-implement-settings/proposal.md) | [配置与交互](../openspec/changes/m3-implement-settings/tasks.md) | 目录、作用域、复杂编辑器、自动部署、关于、备份与恢复联验，使用可控部署结果 | [隔离阶段已验收](validation/m3.md) |
-| [M4 资源管理](../openspec/changes/m4-manage-resources/proposal.md) | [方案、词库与扩展](../openspec/changes/m4-manage-resources/tasks.md) | 安装、启用、词库交换和移除可复现，失败可恢复，保护共享和手改文件 | [首批资源清单与离线暂存已验证，实施中](validation/m4.md) |
+| [M4 资源管理](../openspec/changes/m4-manage-resources/proposal.md) | [方案、词库与扩展](../openspec/changes/m4-manage-resources/tasks.md) | 安装、启用、词库交换和移除可复现，失败可恢复，保护共享和手改文件 | [方案和词库隔离联验通过，扩展及总验收待完成](validation/m4.md) |
 | [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | 待实施 |
 | [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A20 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | 待实施 |
 
@@ -26,7 +26,7 @@
 - [ ] **C02 · M3，M5 复核** 已核实 `sync_dir` 和 `backup_config_files` 在 librime 1.16.0 下的读取和副作用。M5 检查各前端的重读时机、目录权限和恢复能力。保持只读并显示原因。 [隔离试验](validation/m3.md)
 - [x] **C03 · M3** OpenCC 引导表单覆盖转换方向、目标实例、开关和资源依赖。缺资源时禁用完成，其他实例保持。 [隔离验证](validation/m3.md)
 - [x] **C04 · M3** 隔离方案的按键表区分确定重复与可能截获，展示条件、来源和行序。点击冲突定位原绑定。 [隔离验证](validation/m3.md)
-- [ ] **C05 · M3 → M4** 已用合成目录验证静态词典与学习库、循环引用、索引重建提示和数据保留。实际安装清单、挂载及移除留待 M4 联验。 [隔离验证](validation/m3.md)
+- [ ] **C05 · M3 → M4** 已用合成目录验证静态词典与学习库、循环引用、索引重建提示和数据保留。已通过受管静态词典挂载和原样导出联验，实际目标与学习库访问证据继续由 M5 验证。 [隔离验证](validation/m3.md)
 - [x] **C06 · M3** 拼写表单覆盖有序规则、样例、错误定位和未知规则保留。全拼预设有明确资格，复杂规则交隔离引擎试编译。 [隔离验证](validation/m3.md)
 
 ## 原生技术验证
@@ -43,7 +43,7 @@
 以下内容可后置。M6 需给出明确决策及依据，其中 R05–R07 可决定延期，并注明对用户的影响。
 
 - [ ] **R01 · M5 → M6** 根据实测确定最低 Windows、macOS 版本和 Linux 支持环境、架构及前端版本。
-- [ ] **R02 · M4 → M6** 已固定明月拼音、Prelude、Essay 与 Octagram 简繁模型候选。首批正式支持范围按安装、部署、资源许可与发布结果确认。 [候选版本](validation/m4.md)
+- [ ] **R02 · M4 → M6** 已固定明月拼音、笔画、Prelude、Essay 与 Octagram 简繁模型候选。首批正式支持范围按安装、部署、资源许可与发布结果确认。 [候选版本](validation/m4.md)
 - [ ] **R03 · M0 → M6** 记录初始基线，确定代表设备、样本与性能预算，复测冷启动、进程内存、空闲 CPU/GPU、编辑及编译峰值、包体和安装体积。
 - [ ] **R04 · M6** 选择各平台安装包形式，验证干净环境安装、升级失败恢复、卸载和用户数据保留。
 - [ ] **R05 · M6** 决定品牌名称、标识和图标的交付范围，核对素材来源及许可。
