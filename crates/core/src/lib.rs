@@ -5,9 +5,14 @@ pub mod config_store;
 pub mod config_yaml;
 pub mod deployment;
 pub mod dictionary_settings;
+pub mod extension_status;
 pub mod key_conflicts;
 pub mod migration;
 pub mod opencc;
+pub mod phrase_exchange;
+pub mod recipe_catalog;
+pub mod recipe_staging;
+pub mod resource_manifest;
 pub mod settings_catalog;
 pub mod spelling_rules;
 

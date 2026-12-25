@@ -15,6 +15,7 @@ mod bindings;
 mod catalog;
 mod guided;
 mod recovery;
+mod resources;
 
 use rime_gui_core::{
     TargetState,
@@ -668,6 +669,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     );
     render_recovery(window, state);
     render_about(window, state);
+    window.set_resource_rows(Rc::new(VecModel::from(resources::rows(state))).into());
     let can_apply = state.sample.as_ref().is_some_and(|sample| {
         sample.draft.plan.is_some() && !sample.recovery_blocked && state.recovery.review.is_none()
     });

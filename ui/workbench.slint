@@ -14,6 +14,8 @@ export { SettingRowData }
 export { AboutComponentData }
 export { BindingRowData, BindingFindingData }
 
+export struct ResourceRowData { name: string, summary: string, status: string }
+
 component NavEntry inherits Rectangle {
     in property <image> icon;
     in property <string> label;
@@ -168,6 +170,7 @@ export component WorkbenchWindow inherits Window {
     in property <bool> sample-mode;
     in property <int> draft-count;
     in property <[SettingRowData]> rows;
+    in property <[ResourceRowData]> resource-rows;
     in property <string> preview-text;
     in property <string> inspector-title;
     in property <string> inspector-description;
@@ -757,7 +760,26 @@ export component WorkbenchWindow inherits Window {
                         root.drawer-requested = true;
                     }
                 }
-                if !root.sample-mode || root.selected-page < 3 || root.rows.length == 0 : Rectangle {
+                if root.selected-page < 3 && root.resource-rows.length > 0 : ScrollView {
+                    vertical-stretch: 1; content-width: self.visible-width; horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        spacing: 0;
+                        for resource in root.resource-rows : Rectangle {
+                            min-height: 54px; background: Theme.surface;
+                            Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                            HorizontalLayout {
+                                padding-left: 16px; padding-right: 16px; spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; alignment: center; spacing: 4px;
+                                    Text { text: resource.name; font-size: 13px; color: Theme.text; }
+                                    Text { text: resource.summary; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                                }
+                                Text { text: resource.status; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+                if (root.selected-page >= 3 && (!root.sample-mode || root.rows.length == 0)) || (root.selected-page < 3 && root.resource-rows.length == 0) : Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         padding: 27px;
@@ -773,7 +795,7 @@ export component WorkbenchWindow inherits Window {
                         }
                         Text {
                             text: !root.sample-mode ? root.target-description :
-                                root.selected-page < 3 ? "隔离样本的设置草稿会保留。资源管理将在 M4 接入。" :
+                                root.selected-page < 3 ? "当前目标的本地资源等待探测。" :
                                 "调整检索词或切换分类后重试。";
                             color: Theme.muted; font-size: 13px;
                             wrap: word-wrap;

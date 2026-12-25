@@ -158,6 +158,26 @@ fn check_catalog_navigation(window: &WorkbenchWindow) {
             .any(|row| row.id == "menu/page_size" && row.number == 8)
     );
     window.invoke_change_number("menu/page_size".into(), 7);
+    let draft = window.get_draft_count();
+    window.invoke_navigate(0);
+    window.invoke_section(2);
+    assert_eq!(window.get_resource_rows().row_count(), 3);
+    assert!(
+        window
+            .get_resource_rows()
+            .iter()
+            .any(|row| row.name == "明月拼音")
+    );
+    window.invoke_navigate(2);
+    assert_eq!(window.get_resource_rows().row_count(), 3);
+    assert!(
+        window
+            .get_resource_rows()
+            .iter()
+            .all(|row| row.status == "能力待确认")
+    );
+    window.invoke_navigate(3);
+    assert_eq!(window.get_draft_count(), draft);
     println!("Native catalog filtering, Chinese search and shared draft passed");
 }
 

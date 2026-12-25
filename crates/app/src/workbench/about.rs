@@ -66,13 +66,15 @@ pub(super) fn components(frontend: Option<Frontend>) -> Vec<Component> {
     add("librime-lua", 6, "等待目标模块能力和独立版本证据");
     add("librime-octagram", 7, "等待目标模块能力和独立版本证据");
     add("librime-predict", 8, "等待目标模块能力和独立版本证据");
-    add("Plum", 9, "等待本地配方源及提交记录");
-    add(
-        "rime-plum / rime-cli",
-        10,
-        "等待已集成配方库或可选工具版本证据",
-    );
+    add("Plum", 9, "等待已安装配方的来源及提交记录");
+    add("rime-cli（可选）", 10, "等待本机可选工具版本证据");
     add("Lua 脚本与模型资源", 0, "等待受管资源清单");
+    rows.push(Component {
+        name: "内置配方库 rime-plum".into(),
+        version: rime_gui_core::recipe_catalog::PLUM_VERSION.into(),
+        evidence: "当前构建的锁定 Rust 依赖".into(),
+        project: 10,
+    });
     rows
 }
 
@@ -117,7 +119,16 @@ mod tests {
         ] {
             let rows = components(Some(frontend));
             assert_eq!(rows[0].version, env!("CARGO_PKG_VERSION"));
-            assert!(rows.iter().skip(1).all(|row| row.version == "待确认"));
+            assert!(
+                rows.iter()
+                    .skip(1)
+                    .filter(|row| row.name != "内置配方库 rime-plum")
+                    .all(|row| row.version == "待确认")
+            );
+            assert!(
+                rows.iter()
+                    .any(|row| row.name == "内置配方库 rime-plum" && row.version == "0.4.0")
+            );
             for row in rows {
                 assert!(row.project == 0 || project_url(row.project).is_some());
             }
