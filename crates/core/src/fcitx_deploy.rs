@@ -1,8 +1,10 @@
 //! Fcitx5 会话专用部署。调用者须先核实会话所有者对应所选实例与目录。
 
 use std::{
+    collections::BTreeMap,
+    fs,
     io::{Read, Seek, SeekFrom},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -11,6 +13,7 @@ use std::{
 use crate::{
     config::{ConfigTarget, Frontend},
     deployment::{DeploymentAdapter, DeploymentResult, DeploymentTicket},
+    frontend_discovery::Target,
 };
 
 pub const INTERFACE: &str = "org.fcitx.Fcitx.Controller1";
@@ -77,7 +80,7 @@ impl<T: SessionTransport> FcitxDeployment<T> {
         })
     }
 
-    fn request_target(&mut self, target: &ConfigTarget) -> DeploymentResult {
+    pub fn request_target(&mut self, target: &ConfigTarget) -> DeploymentResult {
         if target != &self.target {
             self.diagnostic = "任务属于其他配置目标".into();
             return DeploymentResult::Failed;
@@ -116,6 +119,102 @@ pub struct GdbusTransport {
     binding: SessionEvidence,
     executable: PathBuf,
     timeout: Duration,
+    process: Option<ProcessBinding>,
+    bus_address: String,
+}
+
+struct ProcessBinding {
+    pid: u32,
+    start: String,
+    executable: PathBuf,
+    plugin: PathBuf,
+}
+
+fn process_environment(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
+    let mut values = BTreeMap::new();
+    for entry in bytes
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let text = std::str::from_utf8(entry).map_err(|_| "进程环境编码无法核对")?;
+        let (key, value) = text.split_once('=').ok_or("进程环境格式无法核对")?;
+        if values.insert(key.into(), value.into()).is_some() {
+            return Err("进程环境包含重复字段".into());
+        }
+    }
+    Ok(values)
+}
+
+fn process_directory(environment: &BTreeMap<String, String>) -> Result<PathBuf, String> {
+    if ["SKIP_FCITX_PATH", "SKIP_FCITX_USER_PATH"]
+        .iter()
+        .any(|key| environment.contains_key(*key))
+    {
+        return Err("运行进程采用自定义路径模式，需要单独验证".into());
+    }
+    let absolute = |key: &str| -> Result<Option<PathBuf>, String> {
+        match environment.get(key).filter(|value| !value.is_empty()) {
+            None => Ok(None),
+            Some(value) if Path::new(value).is_absolute() => Ok(Some(PathBuf::from(value))),
+            _ => Err("运行进程的数据路径不是绝对路径".into()),
+        }
+    };
+    let base = if let Some(base) = absolute("FCITX_DATA_HOME")? {
+        base
+    } else {
+        let data = match absolute("XDG_DATA_HOME")? {
+            Some(data) => data,
+            None => absolute("HOME")?
+                .ok_or("无法核对运行进程的主目录")?
+                .join(".local/share"),
+        };
+        data.join("fcitx5")
+    };
+    Ok(base.join("rime"))
+}
+
+fn bounded_proc(path: &Path) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes))
+        .map_err(|_| "无法读取运行进程证据")?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        return Err("运行进程证据超限".into());
+    }
+    Ok(bytes)
+}
+
+fn process_start(stat: &[u8]) -> Result<String, String> {
+    let text = std::str::from_utf8(stat).map_err(|_| "进程标识编码无效")?;
+    text.rsplit_once(") ")
+        .and_then(|(_, fields)| fields.split_whitespace().nth(19))
+        .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(str::to_owned)
+        .ok_or_else(|| "进程启动标识不可用".into())
+}
+
+fn process_uid(status: &[u8]) -> Result<&str, String> {
+    std::str::from_utf8(status)
+        .ok()
+        .and_then(|text| text.lines().find_map(|line| line.strip_prefix("Uid:")))
+        .map(str::trim)
+        .filter(|line| {
+            let ids = line.split_whitespace().collect::<Vec<_>>();
+            ids.len() == 4
+                && ids.iter().all(|id| {
+                    !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) && *id == ids[0]
+                })
+        })
+        .ok_or_else(|| "无法核对进程用户".into())
+}
+
+fn tuple_value(reply: &str) -> Result<&str, String> {
+    reply
+        .trim()
+        .strip_prefix('(')
+        .and_then(|value| value.strip_suffix(",)"))
+        .map(str::trim)
+        .ok_or_else(|| "会话返回格式待核对".into())
 }
 
 impl GdbusTransport {
@@ -139,17 +238,188 @@ impl GdbusTransport {
             binding,
             executable,
             timeout,
+            process: None,
+            bus_address: std::env::var("DBUS_SESSION_BUS_ADDRESS")
+                .map_err(|_| "当前会话总线不可用")?,
         })
     }
 
+    /// 从会话所有者及其实际进程绑定所选插件。容器、隐藏 proc 或目录不符均保留不可用。
+    pub fn connect(
+        target: &ConfigTarget,
+        discovered: &Target,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        if target.frontend != Frontend::Fcitx5
+            || discovered.frontend != Frontend::Fcitx5
+            || target.instance != discovered.id
+            || discovered.user_dir.canonicalize().as_deref().ok() != Some(target.directory())
+        {
+            return Err("会话目标与所选安装实例不一致".into());
+        }
+        let executable = ["/usr/bin/gdbus", "/bin/gdbus"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+            .ok_or("未找到会话 D-Bus 工具")?;
+        let mut transport = Self::new(
+            SessionEvidence {
+                unique_owner: ":0.0".into(),
+                instance: target.instance.clone(),
+                directory: target.directory().into(),
+                input_signature: "sv".into(),
+                output_signature: String::new(),
+            },
+            executable,
+            timeout,
+        )?;
+        let reply = transport.bus_query("org.freedesktop.DBus.GetNameOwner", "org.fcitx.Fcitx5")?;
+        let owner = tuple_value(&reply)?
+            .strip_prefix('\'')
+            .and_then(|value| value.strip_suffix('\''))
+            .filter(|value| unique_owner(value))
+            .ok_or("无法核对 Fcitx5 会话所有者")?;
+        transport.binding.unique_owner = owner.into();
+        let pid = transport.owner_pid()?;
+        let root = PathBuf::from(format!("/proc/{pid}"));
+        transport.process = Some(ProcessBinding {
+            pid,
+            start: process_start(&bounded_proc(&root.join("stat"))?)?,
+            executable: fs::canonicalize(root.join("exe")).map_err(|_| "无法核对会话程序")?,
+            plugin: discovered
+                .installation
+                .canonicalize()
+                .map_err(|_| "所选插件不可访问")?,
+        });
+        transport.inspect()?;
+        Ok(transport)
+    }
+
+    fn bus_query(&self, method: &str, argument: &str) -> Result<String, String> {
+        self.run(&[
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.DBus",
+            "--object-path",
+            "/org/freedesktop/DBus",
+            "--method",
+            method,
+            argument,
+        ])
+    }
+
+    fn owner_pid(&self) -> Result<u32, String> {
+        let reply = self.bus_query(
+            "org.freedesktop.DBus.GetConnectionUnixProcessID",
+            &self.binding.unique_owner,
+        )?;
+        tuple_value(&reply)?
+            .strip_prefix("uint32 ")
+            .ok_or("会话进程类型待核对")?
+            .parse::<u32>()
+            .ok()
+            .filter(|pid| *pid > 0)
+            .ok_or_else(|| "会话进程 ID 无效".into())
+    }
+
+    fn check_process(&self) -> Result<(), String> {
+        let Some(binding) = &self.process else {
+            return Ok(());
+        };
+        self.check_owner()?;
+        if self.owner_pid()? != binding.pid {
+            return Err("会话进程已更换".into());
+        }
+        let root = PathBuf::from(format!("/proc/{}", binding.pid));
+        if fs::read_link(root.join("ns/mnt")).ok() != fs::read_link("/proc/self/ns/mnt").ok()
+            || fs::read_link(root.join("ns/mnt")).is_err()
+        {
+            return Err("会话位于其他文件系统命名空间".into());
+        }
+        let status = bounded_proc(&root.join("status"))?;
+        let own_status = bounded_proc(Path::new("/proc/self/status"))?;
+        if process_uid(&status)? != process_uid(&own_status)?
+            || process_start(&bounded_proc(&root.join("stat"))?)? != binding.start
+            || fs::canonicalize(root.join("exe")).as_ref().ok() != Some(&binding.executable)
+            || binding
+                .executable
+                .file_name()
+                .is_none_or(|name| name != "fcitx5")
+        {
+            return Err("会话用户或程序与绑定不符".into());
+        }
+        let environment = process_environment(&bounded_proc(&root.join("environ"))?)?;
+        if process_directory(&environment)?
+            .canonicalize()
+            .as_ref()
+            .ok()
+            != Some(&self.binding.directory)
+        {
+            return Err("运行进程的 Rime 目录与所选目标不符".into());
+        }
+        let maps = bounded_proc(&root.join("maps"))?;
+        let maps = std::str::from_utf8(&maps).map_err(|_| "插件映射编码无法核对")?;
+        if maps
+            .lines()
+            .any(|line| line.contains("/fcitx5/librime.so") && line.ends_with(" (deleted)"))
+        {
+            return Err("运行插件已被替换，请重启前端后重新核对".into());
+        }
+        let plugins = maps
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(5))
+            .filter(|path| {
+                Path::new(path)
+                    .file_name()
+                    .is_some_and(|name| name == "librime.so")
+                    && Path::new(path)
+                        .parent()
+                        .and_then(Path::file_name)
+                        .is_some_and(|name| name == "fcitx5")
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        if plugins.len() != 1
+            || plugins
+                .iter()
+                .next()
+                .and_then(|path| fs::canonicalize(path).ok())
+                .as_ref()
+                != Some(&binding.plugin)
+        {
+            return Err("运行进程未唯一加载所选 Fcitx5 Rime 插件".into());
+        }
+        // proc 的多个文件分别读取，末尾复核启动标识和总线归属，避免拼接进程更替前后的证据。
+        if process_start(&bounded_proc(&root.join("stat"))?)? != binding.start
+            || self.owner_pid()? != binding.pid
+        {
+            return Err("采集证据期间会话进程已更换".into());
+        }
+        self.check_owner()?;
+        Ok(())
+    }
+
+    fn check_owner(&self) -> Result<(), String> {
+        let reply = self.bus_query("org.freedesktop.DBus.GetNameOwner", "org.fcitx.Fcitx5")?;
+        let owner = tuple_value(&reply)?
+            .strip_prefix('\'')
+            .and_then(|value| value.strip_suffix('\''))
+            .ok_or("无法核对当前会话所有者")?;
+        if owner != self.binding.unique_owner {
+            return Err("Fcitx5 会话所有者已变化，请重新选择目标".into());
+        }
+        Ok(())
+    }
+
     fn run(&self, arguments: &[&str]) -> Result<String, String> {
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        if self.bus_address.is_empty() {
             return Err("当前会话总线不可用".into());
         }
         let mut output = tempfile::tempfile().map_err(|_| "无法创建会话操作记录")?;
         let stdout = output.try_clone().map_err(|_| "无法读取会话操作记录")?;
         let mut child = Command::new(&self.executable)
             .args(arguments)
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.bus_address)
             .stdin(Stdio::null())
             .stdout(stdout)
             .stderr(Stdio::null())
@@ -229,6 +499,7 @@ fn method_signature(xml: &str) -> Result<(), String> {
 
 impl SessionTransport for GdbusTransport {
     fn inspect(&mut self) -> Result<SessionEvidence, String> {
+        self.check_process()?;
         let xml = self.run(&[
             "introspect",
             "--session",
@@ -239,6 +510,7 @@ impl SessionTransport for GdbusTransport {
             "--xml",
         ])?;
         method_signature(&xml)?;
+        self.check_process()?;
         let mut evidence = self.binding.clone();
         evidence.input_signature = "sv".into();
         evidence.output_signature.clear();
@@ -249,6 +521,7 @@ impl SessionTransport for GdbusTransport {
         if owner != self.binding.unique_owner || uri != DEPLOY_URI {
             return Err("会话或部署目标已变化".into());
         }
+        self.check_process()?;
         let reply = self.run(&[
             "call",
             "--session",
@@ -273,6 +546,65 @@ mod tests {
     use super::*;
     use crate::config_store::Store;
     use std::fs;
+
+    #[test]
+    fn process_paths_follow_actual_environment_and_reject_ambiguous_modes() {
+        let env = process_environment(b"HOME=/home/fixture\0XDG_DATA_HOME=/data/user\0").unwrap();
+        assert_eq!(
+            process_directory(&env).unwrap(),
+            Path::new("/data/user/fcitx5/rime")
+        );
+        let env =
+            process_environment(b"HOME=/home/fixture\0FCITX_DATA_HOME=/data/fcitx\0").unwrap();
+        assert_eq!(
+            process_directory(&env).unwrap(),
+            Path::new("/data/fcitx/rime")
+        );
+        let env = process_environment(b"HOME=/home/fixture\0").unwrap();
+        assert_eq!(
+            process_directory(&env).unwrap(),
+            Path::new("/home/fixture/.local/share/fcitx5/rime")
+        );
+        for bytes in [
+            b"HOME=/one\0HOME=/two\0".as_slice(),
+            b"HOME=relative\0",
+            b"HOME=/home/fixture\0SKIP_FCITX_USER_PATH=1\0",
+        ] {
+            assert!(
+                process_environment(bytes)
+                    .and_then(|env| process_directory(&env))
+                    .is_err()
+            );
+        }
+        assert!(
+            process_environment(b"HOME=/one\0XDG_DATA_HOME=relative\0")
+                .and_then(|env| process_directory(&env))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn process_identity_and_bus_tuples_require_complete_values() {
+        assert_eq!(tuple_value("(uint32 42,)\n").unwrap(), "uint32 42");
+        assert_eq!(tuple_value("(':1.42',)").unwrap(), "':1.42'");
+        assert!(tuple_value("(uint32 42)").is_err());
+        assert_eq!(
+            process_uid(b"Name:\tfcitx5\nUid:\t1000\t1000\t1000\t1000\n").unwrap(),
+            "1000\t1000\t1000\t1000"
+        );
+        assert!(process_uid(b"Name:\tfcitx5\n").is_err());
+        assert!(process_uid(b"Uid:\t1000\t0\t0\t0\n").is_err());
+        assert!(process_uid(b"Uid:\t1000\n").is_err());
+        let fields = (0..20)
+            .map(|index| index.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(
+            process_start(format!("42 (fcitx5 worker) {fields}").as_bytes()).unwrap(),
+            "19"
+        );
+        assert!(process_start(b"42 (fcitx5) incomplete").is_err());
+    }
 
     fn xml(args: &str) -> String {
         format!(
