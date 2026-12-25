@@ -181,7 +181,9 @@ export component WorkbenchWindow inherits Window {
     callback target-select(int) -> bool;
     in property <bool> has-selection;
     in property <bool> can-retry;
+    in property <bool> live-recovery-required;
     in property <bool> sample-mode;
+    in property <bool> settings-available;
     in property <int> draft-count;
     in property <[SettingRowData]> rows;
     in property <[ResourceRowData]> resource-rows;
@@ -223,6 +225,7 @@ export component WorkbenchWindow inherits Window {
     in-out property <bool> inspector-open: true;
     in property <string> task-status;
     in property <bool> deploy-enabled;
+    in property <bool> deploy-observation-available;
     in property <bool> auto-enabled;
     in property <bool> auto-available;
     in property <string> auto-status;
@@ -546,8 +549,8 @@ export component WorkbenchWindow inherits Window {
                         double-clicked => { root.maximized = !root.maximized; }
                     }
                 }
-                if root.sample-mode && root.can-retry : WorkbenchButton {
-                    label: "重新读取";
+                if (root.sample-mode || root.live-recovery-required) && root.can-retry : WorkbenchButton {
+                    label: root.live-recovery-required ? "恢复事务" : "重新读取";
                     active: root.modal-kind == 0;
                     clicked => { root.retry(); }
                 }
@@ -604,18 +607,26 @@ export component WorkbenchWindow inherits Window {
                                     y: parent.height + 4px;
                                     width: 190px;
                                     close-policy: close-on-click-outside;
+                                    property <[string]> actions: root.deploy-observation-available
+                                        ? ["应用并部署", "仅应用更改", "仅部署已保存配置", "核对编译产物"]
+                                        : ["应用并部署", "仅应用更改", "仅部署已保存配置"];
+                                    function choose-action(index: int) {
+                                        if index == 3 { root.deploy(3); }
+                                        else { root.deployment-action = index; }
+                                        deployment-menu.close();
+                                        deploy-choices.focus();
+                                    }
                                     Rectangle {
                                         background: Theme.surface-raised;
                                         border-width: 1px; border-color: Theme.strong-border; border-radius: 10px;
                                         deployment-focus := FocusScope {
                                             key-pressed(event) => {
                                                 if event.text == Key.UpArrow || event.text == Key.DownArrow {
-                                                    root.highlighted-action = clamp(root.highlighted-action + (event.text == Key.DownArrow ? 1 : -1), 0, 2);
+                                                    root.highlighted-action = clamp(root.highlighted-action + (event.text == Key.DownArrow ? 1 : -1), 0, deployment-menu.actions.length - 1);
                                                     return accept;
                                                 }
                                                 if event.text == Key.Return || event.text == " " {
-                                                    root.deployment-action = root.highlighted-action;
-                                                    deployment-menu.close(); deploy-choices.focus();
+                                                    deployment-menu.choose-action(root.highlighted-action);
                                                     return accept;
                                                 }
                                                 if event.text == Key.Escape {
@@ -627,15 +638,11 @@ export component WorkbenchWindow inherits Window {
                                         }
                                         VerticalLayout {
                                             padding: 5px;
-                                            for label[idx] in ["应用并部署", "仅应用更改", "仅部署已保存配置"] : WorkbenchButton {
+                                            for label[idx] in deployment-menu.actions : WorkbenchButton {
                                                 label: label;
                                                 flat: true; leading: true;
                                                 selected: root.highlighted-action == idx;
-                                                clicked => {
-                                                    root.deployment-action = idx;
-                                                    deployment-menu.close();
-                                                    deploy-choices.focus();
-                                                }
+                                                clicked => { deployment-menu.choose-action(idx); }
                                                 cancelled => { deployment-menu.close(); deploy-choices.focus(); }
                                             }
                                         }
@@ -803,7 +810,7 @@ export component WorkbenchWindow inherits Window {
                             color: Theme.text; font-size: 12px; font-weight: 600;
                             vertical-alignment: center; overflow: elide;
                         }
-                        if root.sample-mode && root.selected-page >= 3 : WorkbenchButton {
+                        if root.settings-available && root.selected-page >= 3 : WorkbenchButton {
                             label: "撤销草稿";
                             icon: @image-url("icons/undo.svg");
                             show-icon: true; icon-only: true; flat: true;
@@ -811,7 +818,7 @@ export component WorkbenchWindow inherits Window {
                             active: root.can-undo && root.modal-kind == 0;
                             clicked => { root.draft-undo(); }
                         }
-                        if root.sample-mode && root.selected-page >= 3 : WorkbenchButton {
+                        if root.settings-available && root.selected-page >= 3 : WorkbenchButton {
                             label: "重做草稿";
                             icon: @image-url("icons/redo.svg");
                             show-icon: true; icon-only: true; flat: true;
@@ -819,7 +826,7 @@ export component WorkbenchWindow inherits Window {
                             active: root.can-redo && root.modal-kind == 0;
                             clicked => { root.draft-redo(); }
                         }
-                        if root.sample-mode && (root.selected-page == 4 || root.search-active) : VisualChoice {
+                        if root.settings-available && (root.selected-page == 4 || root.search-active) : VisualChoice {
                             width: 136px;
                             height: 27px;
                             model: ["全部作用域", "全局", "当前方案", "平台前端"];
@@ -835,7 +842,7 @@ export component WorkbenchWindow inherits Window {
                     }
                     Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
                 }
-                if root.sample-mode && root.selected-page >= 3 && root.rows.length > 0 : SettingsTree {
+                if root.settings-available && root.selected-page >= 3 && root.rows.length > 0 : SettingsTree {
                     vertical-stretch: 1;
                     rows: root.rows;
                     interactive: root.modal-kind == 0;
@@ -891,7 +898,7 @@ export component WorkbenchWindow inherits Window {
                         }
                     }
                 }
-                if (root.selected-page >= 3 && (!root.sample-mode || root.rows.length == 0)) || (root.selected-page < 3 && root.resource-rows.length == 0) : Rectangle {
+                if (root.selected-page >= 3 && root.rows.length == 0) || (root.selected-page < 3 && root.resource-rows.length == 0) : Rectangle {
                     vertical-stretch: 1;
                     VerticalLayout {
                         padding: 27px;
@@ -914,7 +921,7 @@ export component WorkbenchWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 8px; alignment: start;
-                            if root.can-retry : Button { text: "重试"; enabled: root.modal-kind == 0; clicked => { root.retry(); } }
+                            if root.can-retry : Button { text: root.live-recovery-required ? "恢复事务" : "重试"; enabled: root.modal-kind == 0; clicked => { root.retry(); } }
                             if root.has-selection && !root.sample-mode : Button {
                                 text: "取消选择";
                                 enabled: root.modal-kind == 0;

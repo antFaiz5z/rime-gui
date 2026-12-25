@@ -14,14 +14,14 @@ use rime_gui_core::{
 };
 use slint::{ComponentHandle, SharedString, VecModel};
 
-use super::{Workbench, about::Component, refresh_and_schedule};
+use super::{Workbench, about::Component, live, refresh_and_schedule};
 use crate::{TargetChoiceData, WorkbenchWindow};
 
 #[derive(Default)]
 pub(super) struct Picker {
     entries: Vec<Target>,
     selected: Option<String>,
-    loading: bool,
+    pub(super) loading: bool,
     generation: u64,
 }
 
@@ -158,12 +158,16 @@ pub(super) fn render(window: &WorkbenchWindow, state: &Workbench) {
             .map_or(-1, |index| index as i32),
     );
     window.set_target_scanning(picker.loading);
-    window.set_target_scan_status(SharedString::from(
+    window.set_target_scan_status(SharedString::from(if state.live.busy {
+        "配置任务进行中，请等待完成。"
+    } else if state.live.draft_count() > 0 {
+        "请先应用或撤销当前目标的草稿。"
+    } else {
         match (picker.loading, picker.entries.is_empty()) {
             (true, _) | (false, true) => "",
             (false, false) => "选择要管理的安装实例。当前可查看安装与目录证据。",
-        },
-    ));
+        }
+    }));
 }
 
 pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
@@ -178,16 +182,19 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
         window.on_target_select(move |index| {
             {
                 let mut state = shared.borrow_mut();
-                if state.sample_mode() {
+                if state.sample_mode() || state.live.busy || state.live.draft_count() > 0 {
                     return false;
                 }
                 let Some(directory) = state.targets.select(index) else {
                     return false;
                 };
                 state.directory = Some(directory);
+                state.live = live::Live::default();
+                state.recovery = Default::default();
                 state.status = "已选择安装实例 · 配置与部署能力待核对".into();
             }
             refresh_and_schedule(&weak, &shared);
+            live::load_selected(&weak, &shared);
             true
         });
     }
@@ -199,7 +206,11 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
 pub(super) fn refresh(window: &slint::Weak<WorkbenchWindow>, state: &Rc<RefCell<Workbench>>) {
     let generation = {
         let mut workbench = state.borrow_mut();
-        if workbench.sample_mode() || workbench.targets.loading {
+        if workbench.sample_mode()
+            || workbench.targets.loading
+            || workbench.live.busy
+            || workbench.live.draft_count() > 0
+        {
             return;
         }
         workbench.targets.generation = workbench.targets.generation.wrapping_add(1);
@@ -233,12 +244,18 @@ fn poll(
         };
         {
             let mut workbench = state.borrow_mut();
+            if workbench.targets.generation != generation {
+                return;
+            }
             let directory = workbench.directory.clone();
             workbench
                 .targets
                 .apply_scan(generation, result, directory.as_deref());
+            workbench.live = live::Live::default();
+            workbench.recovery = Default::default();
         }
         refresh_and_schedule(&window, &state);
+        live::load_selected(&window, &state);
     });
 }
 

@@ -16,6 +16,7 @@ mod catalog;
 mod extensions;
 mod guided;
 mod learning;
+mod live;
 mod phrases;
 mod recovery;
 mod resources;
@@ -56,6 +57,7 @@ pub struct Workbench {
     selected_dictionary: Option<String>,
     extension_review: Option<extensions::Review>,
     targets: targets::Picker,
+    live: live::Live,
     resource_cancel: Option<Arc<AtomicBool>>,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
@@ -163,6 +165,7 @@ impl Workbench {
             selected_dictionary: None,
             extension_review: None,
             targets: targets::Picker::default(),
+            live: live::Live::default(),
             resource_cancel: None,
         })
     }
@@ -197,11 +200,12 @@ impl Workbench {
         self.sample.is_some() || self.busy
     }
     fn clear_selection(&mut self) {
-        if self.busy {
+        if self.busy || self.live.busy || self.live.draft_count() > 0 {
             return;
         }
         self.directory = None;
         self.targets.clear();
+        self.live = live::Live::default();
         self.sample = None;
         self.automatic.set_enabled(false, false);
         self.recovery = recovery::Dialog::default();
@@ -227,6 +231,9 @@ impl Workbench {
         }
     }
     pub fn preview(&self) -> String {
+        if let Some(preview) = self.live.preview() {
+            return preview.into();
+        }
         self.draft()
             .and_then(|s| s.plan.as_ref())
             .map(|p| {
@@ -245,7 +252,8 @@ impl Workbench {
             .unwrap_or_else(|| "尚无待应用的补丁".into())
     }
     pub fn draft_count(&self) -> i32 {
-        self.draft().map_or(0, |draft| draft.edits.len() as i32)
+        self.draft()
+            .map_or(self.live.draft_count(), |draft| draft.edits.len() as i32)
     }
     fn setting_for_edit(&self, id: &str) -> Option<(Scope, Field)> {
         if let Some(setting) = catalog::metadata(id) {
@@ -675,21 +683,39 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     window.set_target_description(
         if state.sample_mode() {
             "隔离工作区，使用合成配置"
-        } else if state.targets.selected().is_some() {
-            "已识别安装实例，可在关于查看版本。配置与部署能力待核对。"
+        } else if state.live.ready() {
+            "鼠须管的前端设置可在候选窗外观或全部配置查看。"
+        } else if state.live.busy
+            || state
+                .targets
+                .selected()
+                .is_some_and(|target| target.frontend == Frontend::Squirrel)
+        {
+            &state.status
+        } else if let Some(target) = state.targets.selected() {
+            rime_gui_core::frontend_deploy::guidance(target.frontend)
         } else {
             "请选择输入法并核对安装实例。"
         }
         .into(),
     );
     window.set_sample_mode(state.sample_mode());
+    window.set_settings_available(state.sample_mode() || state.live.ready());
     window.set_has_selection(state.sample_mode() || state.directory.is_some());
+    window.set_live_recovery_required(state.live.recovery_needed);
     window.set_can_retry(
-        state.state() == TargetState::Unavailable
-            || state
-                .sample
-                .as_ref()
-                .is_some_and(|sample| sample.draft.plan.is_none() || sample.recovery_blocked),
+        !state.live.busy
+            && (state.live.recovery_needed
+                || state.live.draft_count() == 0
+                    && (state.state() == TargetState::Unavailable
+                        || (!state.live.ready()
+                            && state
+                                .targets
+                                .selected()
+                                .is_some_and(|target| target.frontend == Frontend::Squirrel))
+                        || state.sample.as_ref().is_some_and(|sample| {
+                            sample.draft.plan.is_none() || sample.recovery_blocked
+                        }))),
     );
     window.set_draft_count(state.draft_count());
     window.set_preview_text(state.preview().into());
@@ -715,9 +741,16 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             && state.recovery.review.is_none()
             && !extensions::blocked_deployment(sample)
     });
-    window.set_deploy_enabled(can_apply);
-    window.set_can_undo(state.draft().is_some_and(|draft| !draft.undo.is_empty()));
-    window.set_can_redo(state.draft().is_some_and(|draft| !draft.redo.is_empty()));
+    window.set_deploy_enabled(can_apply || state.live.can_deploy() && !state.targets.loading);
+    window.set_deploy_observation_available(state.live.ready());
+    window.set_can_undo(
+        state.live.can_undo() && !state.targets.loading
+            || state.draft().is_some_and(|draft| !draft.undo.is_empty()),
+    );
+    window.set_can_redo(
+        state.live.can_redo() && !state.targets.loading
+            || state.draft().is_some_and(|draft| !draft.redo.is_empty()),
+    );
     window.set_search_active(!state.query.is_empty());
     window.set_scope_index(match state.scope_filter {
         None => 0,
@@ -726,12 +759,22 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         Some(Scope::Frontend) => 3,
     });
     let all = state.page == 4 || !state.query.is_empty();
-    let mut rows = if all {
+    let mut rows = if !state.sample_mode() {
+        state.live.rows(
+            state.page,
+            state.section,
+            state.scope_filter,
+            &state.query,
+            !state.targets.loading,
+        )
+    } else if all {
         catalog::rows(state)
     } else {
         common_rows(state)
     };
-    update_row_values(&mut rows, state);
+    if state.sample_mode() {
+        update_row_values(&mut rows, state);
+    }
     let mut collapsed_depth = None;
     rows.retain(|row| {
         if collapsed_depth.is_some_and(|depth| row.depth > depth) {
@@ -771,6 +814,7 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
     if let Some(target) = discovered {
         targets::fill_about(target, &mut components);
     }
+    components.extend(state.live.component());
     window.set_about_version_summary(about::version_summary(&components).into());
     let rows = components
         .into_iter()
@@ -795,8 +839,8 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
 
 fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
     let dialog = &state.recovery;
-    let versions = dialog
-        .versions
+    let history = state.live.versions().unwrap_or(&dialog.versions);
+    let versions = history
         .iter()
         .map(|version| {
             if version.initial {
@@ -811,9 +855,7 @@ fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
             }
         })
         .collect::<Vec<slint::SharedString>>();
-    let selected = dialog
-        .selection
-        .and_then(|index| dialog.versions.get(index));
+    let selected = dialog.selection.and_then(|index| history.get(index));
     window.set_versions(Rc::new(VecModel::from(versions)).into());
     window.set_selected_version(dialog.selection.map_or(-1, |index| index as i32));
     window.set_version_summary(
@@ -825,20 +867,21 @@ fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
             .into(),
     );
     window.set_recovery_status(dialog.status.as_str().into());
-    window.set_recovery_preview_open(dialog.review.is_some());
+    window.set_recovery_preview_open(state.live.recovery().is_some() || dialog.review.is_some());
     window.set_recovery_preview(
-        dialog
-            .review
-            .as_ref()
-            .map_or("", |review| &review.text)
+        state
+            .live
+            .recovery()
+            .unwrap_or_else(|| dialog.review.as_ref().map_or("", |review| &review.text))
             .into(),
     );
-    window.set_recovery_busy(state.busy);
+    window.set_recovery_busy(state.busy || state.live.busy);
     let available = state
         .sample
         .as_ref()
         .is_some_and(|sample| !sample.recovery_blocked);
-    window.set_can_backup(available);
+    let live_available = state.live.ready() && !state.live.busy && !state.live.recovery_needed;
+    window.set_can_backup(available || live_available);
     window.set_can_export_package(available);
     window.set_can_import_package(available);
     window.set_importing_recovery(
@@ -847,14 +890,15 @@ fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
             .as_ref()
             .is_some_and(|review| review.importing),
     );
-    window.set_can_review_recovery(available && selected.is_some());
+    window.set_can_review_recovery((available || live_available) && selected.is_some());
     window.set_can_confirm_recovery(
-        available
-            && state.draft_count() == 0
-            && dialog
-                .review
-                .as_ref()
-                .is_some_and(|review| review.plan.is_some()),
+        state.draft_count() == 0
+            && (live_available && state.live.recovery().is_some()
+                || available
+                    && dialog
+                        .review
+                        .as_ref()
+                        .is_some_and(|review| review.plan.is_some())),
     );
 }
 
@@ -1198,16 +1242,27 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
             flag.store(true, Ordering::Release);
         }
     });
-    handler!(
-        on_recovery_action,
-        |s: &mut Workbench, action: slint::SharedString| {
-            let Some(sample) = s.sample.as_mut() else {
+    window.on_recovery_action({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move |action| {
+            if !shared.borrow().sample_mode() {
+                live::recovery_action(&weak, &shared, &action);
+                return;
+            }
+            let mut s = shared.borrow_mut();
+            let Workbench {
+                sample,
+                recovery: dialog,
+                automatic,
+                ..
+            } = &mut *s;
+            let Some(sample) = sample.as_mut() else {
                 return;
             };
             if action == "review" || action == "import" {
-                s.automatic.deadline = None;
+                automatic.deadline = None;
             }
-            let dialog = &mut s.recovery;
             let result = match action.as_str() {
                 "open" | "refresh" => dialog.refresh(sample).map(|_| String::new()),
                 "close" | "cancel-review" => dialog.close_review(sample).map(|_| String::new()),
@@ -1219,9 +1274,20 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
                 _ => return,
             };
             dialog.status = result.unwrap_or_else(|error| error);
+            drop(s);
+            refresh_and_schedule(&weak, &shared);
         }
-    );
+    });
     handler!(on_recovery_select, |s: &mut Workbench, index: i32| {
+        if s.live.ready() && !s.live.busy {
+            s.live.cancel_recovery();
+            s.recovery.selection = usize::try_from(index).ok().filter(|index| {
+                s.live
+                    .versions()
+                    .is_some_and(|versions| *index < versions.len())
+            });
+            s.recovery.status.clear();
+        }
         if let Some(sample) = s.sample.as_mut() {
             let dialog = &mut s.recovery;
             let selection = usize::try_from(index)
@@ -1282,6 +1348,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         move || {
+            if !shared.borrow().sample_mode() {
+                live::recovery_action(&weak, &shared, "confirm");
+                return;
+            }
             let review = {
                 let mut state = shared.borrow_mut();
                 if state.busy
@@ -1300,16 +1370,28 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
             start_job(&weak, &shared, true, move |job| job.restore(review));
         }
     });
-    handler!(
-        on_restore_inheritance,
-        |s: &mut Workbench, id: slint::SharedString| {
+    window.on_restore_inheritance({
+        let weak = window.as_weak();
+        let shared = state.clone();
+        move |id| {
+            if !shared.borrow().sample_mode() && id == live::FIELD {
+                live::choose(&weak, &shared, -1);
+                return;
+            }
+            let mut s = shared.borrow_mut();
             s.restore_inheritance(&id);
+            drop(s);
+            refresh_and_schedule(&weak, &shared);
         }
-    );
+    });
     window.on_draft_undo({
         let weak = window.as_weak();
         let shared = state.clone();
         move || {
+            if !shared.borrow().sample_mode() {
+                live::transfer(&weak, &shared, false);
+                return;
+            }
             let mut state = shared.borrow_mut();
             state.transfer_history(false);
             drop(state);
@@ -1320,6 +1402,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         move || {
+            if !shared.borrow().sample_mode() {
+                live::transfer(&weak, &shared, true);
+                return;
+            }
             let mut state = shared.borrow_mut();
             state.transfer_history(true);
             drop(state);
@@ -1330,6 +1416,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_deploy(move |action| {
+            if !shared.borrow().sample_mode() {
+                live::deploy(&weak, &shared, action);
+                return;
+            }
             start_job(&weak, &shared, action != 2, move |job| job.deploy(action));
         });
     }
@@ -1365,6 +1455,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_select_option(move |id, value| {
+            if !shared.borrow().sample_mode() && id == live::FIELD {
+                live::choose(&weak, &shared, value);
+                return;
+            }
             let mut state = shared.borrow_mut();
             state.choose_option(&id, value);
             drop(state);
@@ -1407,9 +1501,13 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
     );
     {
         let weak = window.as_weak();
+        let shared = state.clone();
         window.on_inspect_field(move |id| {
             if let Some(w) = weak.upgrade() {
-                if let Some(setting) = catalog::metadata(&id) {
+                if id == live::FIELD && !shared.borrow().sample_mode() {
+                    w.set_inspector_title("候选列表默认排列".into());
+                    w.set_inspector_description(live::DESCRIPTION.into());
+                } else if let Some(setting) = catalog::metadata(&id) {
                     w.set_inspector_title(setting.label.as_str().into());
                     w.set_inspector_description(catalog::inspector_details(setting).into());
                 } else {
@@ -1435,6 +1533,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_retry(move || {
+            if shared.borrow().live.recovery_needed {
+                live::retry(&weak, &shared);
+                return;
+            }
             if shared.borrow().sample.is_none() {
                 targets::refresh(&weak, &shared);
                 return;

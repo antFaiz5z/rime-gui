@@ -1,6 +1,6 @@
 # 平台适配、能力检测与部署契约
 
-核对日期：2026-12-24。本文提供上游事实和供主架构采用的适配契约建议；不是已经实现或完成三平台实测的说明。配置字段见 [平台字段目录](catalogs/frontend-settings.md)。关于页与已部署快捷键的呈现契约见[关于与常用快捷键](design/about.md)，配套 HTML v1.3。
+更新日期 2026-12-25。本文记录平台适配契约、固定版本源码证据和当前验证范围。配置字段见 [平台字段目录](catalogs/frontend-settings.md)。关于页与已部署快捷键的呈现契约见 [关于与常用快捷键](design/about.md)，配套 HTML v1.3。
 
 ## 分工建议
 
@@ -37,7 +37,7 @@
 
 关于页刷新只读。结果绑定目标和检测批次，目标切换或新批次开始后，旧回调不能覆盖当前视图。禁止刷新触发安装、配置写入或部署；无须联网查询最新版本。项目链接指向已知上游，实际安装来源另列，未知来源保留说明。
 
-当前工作台已接入本地安装发现和实例选择。关于页可显示安装版本、现存编译记录中的引擎版本及原生模块文件状态；真实运行版本与模块加载仍单独核验。 [M5 验收记录](validation/m5.md)
+当前工作台已接入本地安装发现和实例选择。关于页分列安装版本、现存编译记录和已选鼠须管配套工具实际试编译的引擎版本。发现原生模块文件时，关于页和插件页同时记录文件证据。真实运行版本与模块加载仍单独核验。 [M5 验收记录](validation/m5.md)
 
 ## 路径发现与多实例
 
@@ -60,11 +60,15 @@ Fcitx 路径见 [rimeengine.cpp:287–303](https://github.com/fcitx/fcitx5-rime/
 
 证据：[Main.swift:37–41](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/Main.swift#L37)、[SquirrelApplicationDelegate.swift:81](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelApplicationDelegate.swift#L81)、[通知处理:269](https://github.com/rime/squirrel/blob/822ed9069eb1a5f7895dde18dbfb383561cb1a05/sources/SquirrelApplicationDelegate.swift#L269)。当前源码还存在 `--build`，但其调用未传播 deploy 布尔结果，不作为已验证的强确认替代。
 
+工作台用所选安装包的 `rime_deployer` 隔离试编译默认候选排列，源补丁为 `squirrel.custom.yaml`。常用配置的「候选窗外观」和全部配置的「外观」共用草稿。默认排列可以设为逐行或单行，也可以移除本级覆盖。日间、夜间主题的同名字段优先。手动备份及历史恢复目前覆盖此受管文件，恢复默认选择首次写入前的版本。
+
+重载前需要确认系统账号的用户目录和同用户唯一鼠须管运行映像。成功发出请求后核对 `build/squirrel.yaml` 的内容变化与默认排列。源补丁发生外部变化时保留待核对。可通过鼠须管菜单手动重新部署，再在部署下拉菜单核对编译产物。产物相容时仍显示运行态待确认。
+
 ### Weasel
 
 执行选中安装实例的 `WeaselDeployer.exe /deploy`。当前实现使用互斥锁，进入服务维护状态，执行 Rime 部署与 `weasel.yaml` 部署，再恢复服务。**该提交忽略两个部署调用的布尔返回值，最后可返回 0，因此进程 0 退出仍不是充分的编译成功证明。** 应结合本次日志、预期编译结果和有效值检查；证据不足时显示“部署已执行，结果待确认”。
 
-证据：[WeaselDeployer.cpp:136–137](https://github.com/rime/weasel/blob/e019e31f8b38b10c9a32f79285e07ea8eea6b7e5/WeaselDeployer/WeaselDeployer.cpp#L136)、[Configurator.cpp:150–189](https://github.com/rime/weasel/blob/e019e31f8b38b10c9a32f79285e07ea8eea6b7e5/WeaselDeployer/Configurator.cpp#L150)。新提交中的 `/dict ...` 子命令也必须检测安装版本，不能对历史安装默认提供。
+0.17.4 版的部署器初始化时会创建缺失的补丁，所以发现阶段只读注册表、文件与版本元数据。该版日志目录为 `%TEMP%\rime.weasel`。新提交中的 `/dict ...` 子命令须按安装版本验证。[部署入口](https://github.com/rime/weasel/blob/0.17.4/WeaselDeployer/WeaselDeployer.cpp#L59-L84)、[初始化及部署](https://github.com/rime/weasel/blob/0.17.4/WeaselDeployer/Configurator.cpp#L19-L151)、[日志目录](https://github.com/rime/weasel/blob/0.17.4/include/WeaselUtility.h#L33-L44)
 
 ### Fcitx5-rime
 
@@ -76,6 +80,8 @@ qdbus org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig fcitx:/
 
 `sync` 使用对应 `/sync` 路径。原生 Rust D-Bus 调用需按实时 introspection 验证签名，不能把 qdbus 命令参数的字符串形式直接当 wire 类型。
 
+Linux 适配器经会话 introspection 核对 `sv` 入参和空返回值，发送空字符串 variant。调用前复核会话唯一所有者、绑定实例和规范化目录。当前已通过签名差异、所有者变化、总线失败和请求受理的夹具测试。工作台开放自动部署前还需实测会话里的进程及目录绑定。[Controller 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/modules/dbus/dbusmodule.cpp#L425-L448)
+
 `fcitx5-remote -r` 的配置重读不能等同 Rime 重新部署；源码 `reloadConfig()` 只读取 `conf/rime.conf` 并更新插件配置，`setSubConfig("deploy")` 才触发部署。依据：[官方 D-Bus 文档](https://fcitx-im.org/wiki/DBus_Interface)、[维护者说明](https://github.com/fcitx/fcitx5-rime/issues/142#issuecomment-3348728640)、[rimeengine.cpp:357–368](https://github.com/fcitx/fcitx5-rime/blob/6ba1fa41f281b89f8b2e5596816af5bba6171c3c/src/rimeengine.cpp#L357)。D-Bus 调用返回同样只证明动作受理；部署通知在插件进程内，跨进程完成检测仍需实测协议或产物/日志证据。
 
 ### IBus-Rime
@@ -83,6 +89,8 @@ qdbus org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig fcitx:/
 源码提供 IBus 菜单属性 `deploy`：停止 Rime、以 full_check 重启、刷新引擎。**尚未核对到稳定、面向外部管理 GUI 的部署 CLI 契约**；首版降级为明确提示通过 IBus-Rime 菜单部署。不能发明 `ibus-rime --deploy`，也不能把重启整个 IBus 守护进程当无副作用的部署方式。通过 IBus 输入上下文 `PropertyActivate` 自动化是否能可靠定位目标实例，应另行验证后再启用。
 
 证据：[rime_engine.c:565–584](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_engine.c#L565)。
+
+采用 librime 默认构建目录时，小狼毫和 IBus 的前端产物分别为 `build/weasel.yaml` 和 `build/ibus_rime.yaml`。适配器可观察其中的预期有效值，运行态仍需对应会话证据。覆盖 `staging_dir` 的发行版需要另行校验。[librime 默认目录](https://github.com/rime/librime/blob/1.16.0/src/rime/setup.cc#L58-L65)、[IBus 初始化与部署](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_main.c#L23-L49)
 
 ## 有效配置与完成判定
 
@@ -120,7 +128,7 @@ Squirrel 原生引擎不能以下载到用户 Rime 目录的方式任意替换�
 
 ## 未验证事项与验收基线
 
-本轮完成固定提交源码核对及字段清单，没有操作用户正在运行的输入法，没有三平台二进制联调。首次支持版本、发行版补丁、D-Bus 完成观察、IBus 外部部署接口、沙盒书签/辅助工具权限传递均保留待验证。
+本轮在 macOS 用所选安装包的工具验证配置读取、修改与隔离恢复。鼠须管真实运行态、Windows 和 Linux 联调、首次支持版本、发行版补丁、D-Bus 完成观察、IBus 菜单生效检查及沙盒授权仍待验证。
 
 关于页另行验收目标切换、版本未知、刷新失败、包版本与运行态版本不同、模块无独立版本、草稿按键未显示及生效待确认提示。
 

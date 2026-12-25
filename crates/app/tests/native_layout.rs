@@ -444,45 +444,150 @@ fn check_discovered_target() {
     let state = Rc::new(RefCell::new(
         workbench::Workbench::new(None, false).unwrap(),
     ));
-    workbench::bind(&window, state);
+    workbench::bind(&window, state.clone());
     let weak = window.as_weak();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let phase = std::cell::Cell::new(0);
+    let original = RefCell::new(None::<(PathBuf, Option<Vec<u8>>)>);
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(100),
         move || {
             let window = weak.upgrade().unwrap();
-            assert!(std::time::Instant::now() < deadline, "真实安装发现超时");
+            assert!(std::time::Instant::now() < deadline, "真实安装发现或设置预览超时");
             if window.get_target_scanning() {
                 return;
             }
-            let targets = window.get_target_choices();
-            let index = targets
-                .iter()
-                .position(|target| target.title.starts_with("鼠须管"))
-                .expect("当前验证环境需要已安装的鼠须管");
-            window.invoke_open_target_picker();
-            assert!(window.get_dialog_open());
-            assert!(window.invoke_target_select(index as i32));
-            assert_eq!(window.get_target_title(), "鼠须管");
-            assert!(window.get_about_components().iter().any(|row| {
-                row.name == "鼠须管"
-                    && row.version != "待确认"
-                    && row.evidence.contains("运行态待确认")
-            }));
-            assert!(!window.get_deploy_enabled());
-            window.invoke_navigate(2);
-            assert!(
-                window
-                    .get_resource_rows()
-                    .iter()
-                    .all(|row| row.status == "能力待确认")
-            );
-            println!(
-                "Native target discovery, installed version and unknown runtime evidence passed"
-            );
-            slint::quit_event_loop().unwrap();
+            if phase.get() == 0 {
+                let targets = window.get_target_choices();
+                let index = targets.iter().position(|target| target.title.starts_with("鼠须管"))
+                    .expect("当前验证环境需要已安装的鼠须管");
+                window.invoke_open_target_picker();
+                assert!(window.get_dialog_open());
+                assert!(window.invoke_target_select(index as i32));
+                assert_eq!(window.get_target_title(), "鼠须管");
+                assert!(window.get_about_components().iter().any(|row| {
+                    row.name == "鼠须管" && row.version != "待确认" && row.evidence.contains("运行态待确认")
+                }));
+                let directory = state.borrow().directory.clone().expect("已选目标应提供配置目录");
+                let path = directory.join("squirrel.custom.yaml");
+                let bytes = match fs::read(&path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => panic!("无法读取验证基线：{error}"),
+                };
+                *original.borrow_mut() = Some((path, bytes));
+                click(&window, 28.0, 65.0);
+                window.invoke_navigate(3);
+                window.invoke_section(1);
+                phase.set(1);
+                return;
+            }
+            if phase.get() == 1 {
+                if !window.get_settings_available() {
+                    if window.get_can_retry() {
+                        assert!(std::env::var_os("M5_VALIDATE_ISOLATED_WRITE").is_none(), "隔离环境应能读取并编辑前端配置");
+                        assert!(!window.get_deploy_enabled());
+                        assert!(!window.get_task_status().is_empty());
+                        assert!(window.get_rows().row_count() == 0);
+                        println!("Native selected Squirrel settings explicitly refused unsupported source");
+                        phase.set(4);
+                    } else {
+                        return;
+                    }
+                } else {
+                    assert!(window.get_about_components().iter().any(|row| {
+                        row.name == "鼠须管配套试编译引擎" && !row.version.is_empty()
+                            && row.evidence.contains("运行态待确认")
+                    }));
+                    let setting = window.get_rows().iter()
+                        .find(|row| row.id == "squirrel.style/candidate_list_layout")
+                        .expect("已读取目标应提供前端默认排列设置");
+                    assert!(setting.editable);
+                    assert!(setting.option_index == 0 || setting.option_index == 1);
+                    assert_eq!(window.get_draft_count(), 0);
+                    window.invoke_select_option(setting.id, 1 - setting.option_index);
+                    phase.set(2);
+                    return;
+                }
+            }
+            if phase.get() == 2 {
+                if window.get_draft_count() != 1 || !window.get_can_undo() { return; }
+                assert!(window.get_preview_text().contains("squirrel.custom.yaml"));
+                assert!(window.get_preview_text().contains("candidate_list_layout"));
+                window.invoke_navigate(4);
+                window.invoke_section(3);
+                assert!(window.get_rows().iter().any(|row| {
+                    row.id == "squirrel.style/candidate_list_layout" && row.status == "草稿"
+                }));
+                assert_eq!(window.get_draft_count(), 1);
+                if let Some(expected_root) = std::env::var_os("M5_VALIDATE_ISOLATED_WRITE") {
+                    let directory = state.borrow().directory.clone().unwrap().canonicalize().unwrap();
+                    let expected_root = PathBuf::from(expected_root).canonicalize().unwrap();
+                    let temporary = PathBuf::from(std::env::var_os("TMPDIR").expect("隔离写入需要 TMPDIR"))
+                        .canonicalize().unwrap();
+                    assert_eq!(directory, expected_root, "写入目标必须是约定的隔离目录");
+                    assert!(directory.starts_with(&temporary) && directory != temporary,
+                        "隔离写入目标必须位于本次临时工作区内");
+                    window.invoke_deploy(1);
+                    phase.set(5);
+                } else {
+                    window.invoke_draft_undo();
+                    phase.set(3);
+                }
+                return;
+            }
+            if phase.get() == 5 {
+                if window.get_draft_count() != 0 || !window.get_deploy_enabled() { return; }
+                let baseline = original.borrow();
+                let (path, expected) = baseline.as_ref().unwrap();
+                assert_ne!(fs::read(path).ok().as_ref(), expected.as_ref(), "确认保存应改变隔离文件");
+                window.invoke_recovery_action("open".into());
+                phase.set(6);
+                return;
+            }
+            if phase.get() == 6 {
+                let versions = window.get_versions();
+                let Some(index) = versions.iter().position(|version| version.contains("初始")) else { return };
+                if !window.get_deploy_enabled() { return; }
+                window.invoke_recovery_select(index as i32);
+                window.invoke_recovery_action("review".into());
+                phase.set(7);
+                return;
+            }
+            if phase.get() == 7 {
+                if !window.get_can_confirm_recovery() { return; }
+                assert!(window.get_recovery_preview().contains("squirrel.custom.yaml"));
+                window.invoke_recovery_confirm();
+                phase.set(8);
+                return;
+            }
+            if phase.get() == 8 {
+                if window.get_can_confirm_recovery() || !window.get_deploy_enabled() { return; }
+                assert_eq!(window.get_draft_count(), 0);
+                println!("Native isolated Squirrel confirmed save and initial-version recovery passed");
+                phase.set(4);
+            }
+            if phase.get() == 3 {
+                if window.get_draft_count() != 0 || !window.get_can_redo() { return; }
+                println!("Native selected Squirrel async read, helper identity, layout preview and undo passed");
+                phase.set(4);
+            }
+            if phase.get() == 4 {
+                let baseline = original.borrow();
+                let (path, expected) = baseline.as_ref().unwrap();
+                let actual = match fs::read(path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => panic!("无法复核真实文件基线：{error}"),
+                };
+                assert_eq!(&actual, expected, "原生读取、预览和撤销应保留真实配置文件");
+                window.invoke_navigate(2);
+                assert!(window.get_resource_rows().iter().all(|row| row.status == "能力待确认"));
+                println!("Native target discovery preserved actual source bytes and unknown runtime evidence");
+                slint::quit_event_loop().unwrap();
+            }
         },
     );
     window.run().unwrap();
