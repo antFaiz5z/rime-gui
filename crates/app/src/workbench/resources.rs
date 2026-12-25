@@ -14,12 +14,9 @@ use std::{
 };
 
 use rime_gui_core::{
-    config::{Frontend, Scope, ValueSource},
+    config::{Scope, ValueSource},
     config_store::{Change, ResourceUpdate},
     config_yaml::{ConfigValue, PatchEdit, edit_patch, patch_value},
-    extension_status::{
-        Capability, ExtensionAction, ExtensionStatus, NativeModule, Reference, Resources,
-    },
     recipe_catalog::{RecipeCandidate, bundled_candidates, resolve},
     recipe_staging,
     resource_manifest::{KeepReason, Manifest, OwnedPatch, References},
@@ -27,7 +24,9 @@ use rime_gui_core::{
     resource_removal, scheme_selection, static_dictionary,
 };
 
-use super::{Sample, Workbench, WorkbenchWindow, field, learning, names, sample_compiler};
+use super::{
+    Sample, Workbench, WorkbenchWindow, extensions, field, learning, names, sample_compiler,
+};
 use crate::ResourceRowData;
 
 pub(super) struct Review {
@@ -41,6 +40,7 @@ pub(super) struct Review {
 enum ReviewKind {
     Install,
     Remove,
+    Restore,
     Dictionary,
 }
 
@@ -50,7 +50,25 @@ pub(super) fn rows(state: &Workbench) -> Vec<ResourceRowData> {
             .sample
             .as_ref()
             .map_or_else(Vec::new, |sample| schemes(sample, state.section == 0)),
-        (0, 2) => recipes(state),
+        (0, 2) => {
+            let mut rows = recipes(state);
+            if state
+                .sample
+                .as_ref()
+                .is_some_and(|sample| sample.store.has_resource_restore())
+            {
+                rows.push(row(
+                    "last-removal",
+                    "上次资源移除",
+                    "核对原文件、关联补丁、当前状态后恢复",
+                    "历史记录",
+                    "预览恢复",
+                    false,
+                    false,
+                ));
+            }
+            rows
+        }
         (1, 0) => state.sample.as_ref().map_or_else(Vec::new, dictionaries),
         (1, 1) => state.sample.as_ref().map_or_else(Vec::new, |_| {
             vec![row(
@@ -79,12 +97,12 @@ pub(super) fn rows(state: &Workbench) -> Vec<ResourceRowData> {
                 false,
             )]
         }
-        (2, 0) => extensions(),
+        (2, 0 | 1) => extensions::rows(state),
         _ => Vec::new(),
     }
 }
 
-fn row(
+pub(super) fn row(
     id: &str,
     name: &str,
     summary: &str,
@@ -263,36 +281,6 @@ pub(super) fn edit_selection(state: &mut Workbench, id: &str, action: &str) -> R
         _ => return Err("未知方案操作".into()),
     };
     state.install_edits([(Scope::Global, field("schema_list"), PatchEdit::Set(value))])
-}
-
-fn extensions() -> Vec<ResourceRowData> {
-    [
-        NativeModule::Lua,
-        NativeModule::Octagram,
-        NativeModule::Predict,
-    ]
-    .map(|module| {
-        let evidence = ExtensionStatus {
-            module,
-            capability: Capability::Unknown,
-            resources: Resources::Unknown,
-            reference: Reference::Unknown,
-        };
-        let status = match evidence.action(Frontend::Squirrel) {
-            ExtensionAction::CheckTarget => "能力待确认",
-            _ => "目标待核对",
-        };
-        row(
-            module.id(),
-            &format!("librime-{}", module.id()),
-            "模块、资源、方案引用和生效状态等待目标证据",
-            status,
-            "",
-            false,
-            false,
-        )
-    })
-    .into()
 }
 
 enum DownloadError {
@@ -645,6 +633,29 @@ fn prepare_removal(sample: &Sample, id: &str) -> Result<Review, String> {
     })
 }
 
+fn prepare_restore(sample: &Sample) -> Result<Review, String> {
+    let restore = sample
+        .store
+        .preview_resource_restore(&sample.target.schema)
+        .map_err(|error| error.to_string())?;
+    let schema = if restore
+        .update
+        .files
+        .iter()
+        .any(|file| file.file == "luna_pinyin.schema.yaml" && file.after.is_some())
+    {
+        "luna_pinyin".into()
+    } else {
+        sample.target.schema.clone()
+    };
+    Ok(Review {
+        plan: Plan::from_update(restore.update, restore.config)?,
+        schema,
+        kind: ReviewKind::Restore,
+        details: vec!["恢复上次移除的文件及归属。确认前核对当前状态，试编译通过后写入。".into()],
+    })
+}
+
 impl Review {
     fn preview(&self) -> String {
         let mut lines = Vec::new();
@@ -670,6 +681,8 @@ impl Review {
                 "移除"
             } else if file.before == file.after {
                 "保留"
+            } else if self.kind == ReviewKind::Restore {
+                "恢复"
             } else {
                 "新增"
             };
@@ -781,7 +794,14 @@ pub(super) fn render(window: &WorkbenchWindow, state: &Workbench) {
             .unwrap_or_else(|| state.status.clone())
             .into(),
     );
-    window.set_resource_removal(review.is_some_and(|review| review.kind == ReviewKind::Remove));
+    window.set_resource_operation(
+        match review.map(|review| review.kind) {
+            Some(ReviewKind::Remove) => "移除",
+            Some(ReviewKind::Restore) => "恢复",
+            _ => "安装",
+        }
+        .into(),
+    );
     window.set_resource_can_apply(review.is_some() && sample_compiler().is_ok() && !state.busy);
     window.set_phrase_lines(
         std::rc::Rc::new(slint::VecModel::from(
@@ -811,6 +831,11 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: std::rc::Rc<std::cell::RefC
             if shared.borrow().busy {
                 return 0;
             }
+            if shared.borrow().page == 2 {
+                let result = extensions::open(&mut shared.borrow_mut(), &id);
+                refresh_and_schedule(&weak, &shared);
+                return result;
+            }
             match action.as_str() {
                 "预览安装" => {
                     let cancellation = std::sync::Arc::new(AtomicBool::new(false));
@@ -837,13 +862,18 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: std::rc::Rc<std::cell::RefC
                     });
                     12
                 }
-                "预览移除" => {
+                "预览移除" | "预览恢复" => {
                     {
                         let mut state = shared.borrow_mut();
                         let Some(sample) = state.sample.as_mut() else {
                             return 0;
                         };
-                        match prepare_removal(sample, &id) {
+                        let preview = if action == "预览恢复" {
+                            prepare_restore(sample)
+                        } else {
+                            prepare_removal(sample, &id)
+                        };
+                        match preview {
                             Ok(review) => sample.resource_review = Some(review),
                             Err(error) => {
                                 sample.resource_review = None;
@@ -921,6 +951,7 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: std::rc::Rc<std::cell::RefC
                         match kind {
                             ReviewKind::Install => "配方文件已安装 · 可在已安装页启用",
                             ReviewKind::Remove => "方案资源已移除",
+                            ReviewKind::Restore => "上次移除的方案资源已恢复 · 生效待确认",
                             ReviewKind::Dictionary => "已保存词典操作 · 生效待确认",
                         }
                         .into()
@@ -947,6 +978,7 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: std::rc::Rc<std::cell::RefC
                 }
                 state.phrases.clear();
                 state.selected_dictionary = None;
+                state.extension_review = None;
             }
             refresh_and_schedule(&weak, &shared);
         });
@@ -1220,6 +1252,8 @@ fn isolated_recipe_dictionary_and_scheme_lifecycle() {
         Some("fixture_dict")
     );
 
+    let before_removal = sample.store.resource_manifest().unwrap().unwrap();
+    let before_schema = fs::read(sample.store.root().join("luna_pinyin.schema.yaml")).unwrap();
     let preview = prepare_removal(sample, "luna-pinyin").unwrap();
     assert!(preview.preview().contains("移除 luna_pinyin.schema.yaml"));
     preview.apply(sample).unwrap();
@@ -1228,4 +1262,17 @@ fn isolated_recipe_dictionary_and_scheme_lifecycle() {
     assert!(sample.store.root().join("default.yaml").exists());
     assert!(sample.store.root().join("essay.txt").exists());
     assert!(sample.store.root().join("fixture_dict.dict.yaml").exists());
+    let restore = prepare_restore(sample).unwrap();
+    assert!(restore.preview().contains("恢复 luna_pinyin.schema.yaml"));
+    assert!(!sample.store.root().join("luna_pinyin.schema.yaml").exists());
+    restore.apply(sample).unwrap();
+    assert_eq!(
+        fs::read(sample.store.root().join("luna_pinyin.schema.yaml")).unwrap(),
+        before_schema
+    );
+    assert_eq!(
+        sample.store.resource_manifest().unwrap().unwrap(),
+        before_removal
+    );
+    assert!(prepare_restore(sample).is_err());
 }

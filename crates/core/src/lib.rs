@@ -5,6 +5,7 @@ pub mod config_store;
 pub mod config_yaml;
 pub mod deployment;
 pub mod dictionary_settings;
+pub mod extension_assets;
 pub mod extension_status;
 pub mod key_conflicts;
 pub mod migration;

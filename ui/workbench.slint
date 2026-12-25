@@ -179,10 +179,15 @@ export component WorkbenchWindow inherits Window {
     in property <[ResourceRowData]> resource-rows;
     in property <string> resource-preview;
     in property <bool> resource-can-apply;
-    in property <bool> resource-removal;
+    in property <string> resource-operation: "安装";
     in property <bool> dictionary-can-export;
     in property <bool> learning-can-apply;
     in property <bool> learning-can-write;
+    in property <string> extension-title;
+    in property <string> extension-summary;
+    in property <string> extension-link;
+    in property <string> extension-action;
+    property <bool> extension-link-failed;
     in property <[string]> phrase-lines;
     in property <string> phrase-issues;
     in property <string> phrase-status;
@@ -203,6 +208,7 @@ export component WorkbenchWindow inherits Window {
     callback learning-apply();
     callback learning-export(string, bool);
     callback learning-clear();
+    callback extension-apply();
     in property <string> preview-text;
     in property <string> inspector-title;
     in property <string> inspector-description;
@@ -413,6 +419,7 @@ export component WorkbenchWindow inherits Window {
         if dialog == 13 { phrase-pane.focus-entry(); }
         if dialog == 14 { dictionary-resource-pane.focus-entry(); }
         if dialog == 15 { learning-pane.focus-entry(); }
+        if dialog == 16 { root.extension-link-failed = false; extension-close.focus(); }
     }
 
     changed theme-preference => {
@@ -1152,7 +1159,7 @@ export component WorkbenchWindow inherits Window {
                 visible: root.modal-kind == 12;
                 VerticalLayout {
                     padding: 20px; spacing: 10px;
-                    Text { text: root.resource-removal ? "资源移除计划" : "资源变更计划"; font-size: 18px; font-weight: 600; color: Theme.text; }
+                    Text { text: "资源" + root.resource-operation + "计划"; font-size: 18px; font-weight: 600; color: Theme.text; }
                     ScrollView {
                         vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
                         content-width: self.visible-width;
@@ -1172,7 +1179,7 @@ export component WorkbenchWindow inherits Window {
                             label: "关闭"; clicked => { root.close-modal(); }
                         }
                         WorkbenchButton {
-                            label: root.resource-removal ? "确认移除" : "确认安装"; active: root.resource-can-apply;
+                            label: "确认" + root.resource-operation; active: root.resource-can-apply;
                             clicked => { root.resource-install(); }
                         }
                     }
@@ -1212,6 +1219,37 @@ export component WorkbenchWindow inherits Window {
                 exported(path) => { root.learning-export(path, false); }
                 cancelled => { root.close-modal(); }
                 invalidated => { if root.modal-kind == 15 { root.learning-clear(); } }
+            }
+            Rectangle {
+                visible: root.modal-kind == 16;
+                VerticalLayout {
+                    padding: 20px; spacing: 10px;
+                    Text { text: root.extension-title; font-size: 18px; font-weight: 600; color: Theme.text; }
+                    ScrollView {
+                        vertical-stretch: 1; content-width: self.visible-width;
+                        horizontal-scrollbar-policy: always-off;
+                        VerticalLayout {
+                            Text {
+                                text: root.extension-link-failed ? "无法打开官方渠道。\n" + root.extension-summary : root.extension-summary;
+                                font-size: 12px; wrap: word-wrap; color: Theme.text;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end; spacing: 8px;
+                        extension-close := WorkbenchButton {
+                            label: "关闭"; clicked => { root.close-modal(); }
+                        }
+                        if root.extension-link != "" : WorkbenchButton {
+                            label: "打开官方渠道";
+                            clicked => { root.extension-link-failed = !Platform.open-url(root.extension-link); }
+                        }
+                        if root.extension-action != "" : WorkbenchButton {
+                            label: root.extension-action; active: !root.resource-busy;
+                            clicked => { root.extension-apply(); }
+                        }
+                    }
+                }
             }
             opencc-pane := OpenccPanel {
                 visible: root.modal-kind == 7;

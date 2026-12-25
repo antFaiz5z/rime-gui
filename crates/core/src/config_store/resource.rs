@@ -3,6 +3,7 @@
 use super::*;
 use crate::resource_manifest::{Manifest, relative_path};
 
+const RECEIPT_FILE: &str = "resource-removal.json";
 const MANIFEST_FILE: &str = "resource-manifest.json";
 const MAX_RESOURCE_BYTES: usize = 24 * 1024 * 1024;
 
@@ -12,12 +13,31 @@ pub struct ResourceUpdate {
     pub after: Manifest,
 }
 
+pub struct ResourceRestore {
+    pub config: Vec<Change>,
+    pub update: ResourceUpdate,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemovalReceipt {
+    version: u32,
+    before: Manifest,
+    after: Manifest,
+    files: Vec<Change>,
+    config: Vec<Change>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct ResourceJournal {
     files: Vec<Change>,
     before: Option<Manifest>,
     after: Manifest,
     new_folders: BTreeSet<String>,
+    #[serde(default)]
+    receipt: Option<RemovalReceipt>,
+    #[serde(default)]
+    previous_receipt: Option<Vec<u8>>,
 }
 
 fn resource_name(name: &str) -> bool {
@@ -42,7 +62,10 @@ fn resource_name(name: &str) -> bool {
     !name.contains('/')
         && (valid_filename(name)
             || lower.ends_with(".gram")
-            || matches!(name, "essay.txt" | "custom_phrase.txt" | "rime.lua"))
+            || matches!(
+                name,
+                "essay.txt" | "custom_phrase.txt" | "rime.lua" | "predict.db"
+            ))
 }
 
 impl Store {
@@ -188,13 +211,107 @@ impl Store {
                 }
             }
         }
+        let receipt = if update
+            .files
+            .iter()
+            .any(|change| change.before.is_some() && change.after.is_none())
+        {
+            if update.files.iter().any(|change| change.after.is_some()) {
+                return Err(StoreError::InvalidSnapshot);
+            }
+            Some(RemovalReceipt {
+                version: 1,
+                before: update.before.clone().ok_or(StoreError::InvalidSnapshot)?,
+                after: update.after.clone(),
+                files: update.files.clone(),
+                config: config.to_vec(),
+            })
+        } else {
+            None
+        };
+        let previous_receipt = if receipt.is_some() {
+            read_optional(&self.state.join(RECEIPT_FILE))?
+        } else {
+            None
+        };
         let journal = ResourceJournal {
             files: update.files,
             before: update.before,
             after: update.after,
             new_folders,
+            receipt,
+            previous_receipt,
         };
         self.apply_transaction(config, Some(journal), stop, save)
+    }
+
+    pub fn has_resource_restore(&self) -> bool {
+        !self.state.join("journal.json").exists()
+            && fs::symlink_metadata(self.state.join(RECEIPT_FILE))
+                .is_ok_and(|metadata| metadata.is_file() && !metadata.is_symlink())
+    }
+
+    /// 返回最近一次完成移除的逆向计划，确认时仍由事务重新核对全部基线。
+    pub fn preview_resource_restore(&self, target: &str) -> Result<ResourceRestore> {
+        let current = self
+            .resource_manifest()?
+            .ok_or(StoreError::InvalidSnapshot)?;
+        let bytes =
+            read_optional(&self.state.join(RECEIPT_FILE))?.ok_or(StoreError::InvalidSnapshot)?;
+        let receipt: RemovalReceipt = decode(&bytes)?;
+        receipt
+            .before
+            .validate()
+            .map_err(|_| StoreError::InvalidSnapshot)?;
+        receipt
+            .after
+            .validate()
+            .map_err(|_| StoreError::InvalidSnapshot)?;
+        if receipt.version != 1
+            || receipt.after != current
+            || current.target != target
+            || receipt.before.target != target
+            || receipt.files.is_empty()
+            || receipt
+                .files
+                .iter()
+                .any(|change| change.before.is_none() || change.after.is_some())
+        {
+            return Err(StoreError::InvalidSnapshot);
+        }
+        let mut files = Vec::new();
+        for change in receipt.files {
+            if self.read_resource(&change.file)? != change.after {
+                return Err(StoreError::Conflict(change.file));
+            }
+            files.push(Change {
+                file: change.file,
+                before: change.after,
+                after: change.before,
+            });
+        }
+        let mut config = Vec::new();
+        for change in receipt.config {
+            if !valid_filename(&change.file) {
+                return Err(StoreError::InvalidSnapshot);
+            }
+            if read_optional(&self.root.join(&change.file))? != change.after {
+                return Err(StoreError::Conflict(change.file));
+            }
+            config.push(Change {
+                file: change.file,
+                before: change.after,
+                after: change.before,
+            });
+        }
+        Ok(ResourceRestore {
+            config,
+            update: ResourceUpdate {
+                files,
+                before: Some(current),
+                after: receipt.before,
+            },
+        })
     }
 
     fn write_resource(&self, name: &str, value: Option<&[u8]>) -> Result<()> {
@@ -233,6 +350,9 @@ impl ResourceJournal {
             return Err(StoreError::Conflict("资源清单".into()));
         }
         save(&store.state.join(MANIFEST_FILE), &self.after)?;
+        if let Some(receipt) = &self.receipt {
+            save(&store.state.join(RECEIPT_FILE), receipt)?;
+        }
         Ok(())
     }
 
@@ -294,16 +414,152 @@ impl ResourceJournal {
             return Err(StoreError::Conflict("资源清单".into()));
         }
         match &self.before {
-            Some(manifest) if live != self.before => save(&path, manifest),
-            None if live.is_some() => remove_durable(&path),
-            _ => Ok(()),
+            Some(manifest) if live != self.before => save(&path, manifest)?,
+            None if live.is_some() => remove_durable(&path)?,
+            _ => {}
         }
+        if self.receipt.is_some() {
+            let receipt_path = store.state.join(RECEIPT_FILE);
+            match &self.previous_receipt {
+                Some(bytes) => atomic(&receipt_path, bytes)?,
+                None if receipt_path.exists() => remove_durable(&receipt_path)?,
+                None => {}
+            }
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completed_removal_restore_rechecks_baselines_and_cannot_replay() {
+        let workspace = tempfile::tempdir().unwrap();
+        let user = workspace.path().join("user");
+        fs::create_dir(&user).unwrap();
+        let state = workspace.path().join("state");
+        let store = Store::open(&user, &state).unwrap();
+        let manifest = Manifest {
+            version: 1,
+            target: "fixture".into(),
+            resources: BTreeMap::new(),
+            files: BTreeMap::new(),
+            patches: Vec::new(),
+        };
+        let file = "example.schema.yaml";
+        store
+            .apply_resources(
+                &[],
+                ResourceUpdate {
+                    files: vec![Change {
+                        file: file.into(),
+                        before: None,
+                        after: Some(b"original".to_vec()),
+                    }],
+                    before: None,
+                    after: manifest.clone(),
+                },
+            )
+            .unwrap();
+        store
+            .apply_resources(
+                &[],
+                ResourceUpdate {
+                    files: vec![Change {
+                        file: file.into(),
+                        before: Some(b"original".to_vec()),
+                        after: None,
+                    }],
+                    before: Some(manifest.clone()),
+                    after: manifest,
+                },
+            )
+            .unwrap();
+        drop(store);
+        let store = Store::open(&user, &state).unwrap();
+        assert!(store.has_resource_restore());
+        assert!(store.preview_resource_restore("different-target").is_err());
+        fs::write(user.join(file), b"external").unwrap();
+        assert!(matches!(
+            store.preview_resource_restore("fixture"),
+            Err(StoreError::Conflict(_))
+        ));
+        fs::remove_file(user.join(file)).unwrap();
+        let restore = store.preview_resource_restore("fixture").unwrap();
+        assert!(!user.join(file).exists());
+        store
+            .apply_resources(&restore.config, restore.update)
+            .unwrap();
+        assert_eq!(fs::read(user.join(file)).unwrap(), b"original");
+        assert!(store.preview_resource_restore("fixture").is_err());
+        assert!(store.initial().unwrap().is_none());
+        fs::write(state.join(RECEIPT_FILE), b"damaged").unwrap();
+        assert!(store.preview_resource_restore("fixture").is_err());
+    }
+
+    #[test]
+    fn interrupted_removal_rolls_back_without_publishing_restore_receipt() {
+        let workspace = tempfile::tempdir().unwrap();
+        let user = workspace.path().join("user");
+        fs::create_dir(&user).unwrap();
+        let state = workspace.path().join("state");
+        let store = Store::open(&user, &state).unwrap();
+        let manifest = Manifest {
+            version: 1,
+            target: "fixture".into(),
+            resources: BTreeMap::new(),
+            files: BTreeMap::new(),
+            patches: Vec::new(),
+        };
+        let names = ["first.schema.yaml", "second.schema.yaml"];
+        store
+            .apply_resources(
+                &[],
+                ResourceUpdate {
+                    files: names
+                        .iter()
+                        .map(|name| Change {
+                            file: (*name).into(),
+                            before: None,
+                            after: Some(name.as_bytes().to_vec()),
+                        })
+                        .collect(),
+                    before: None,
+                    after: manifest.clone(),
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            store.apply_resource_transaction(
+                &[],
+                ResourceUpdate {
+                    files: names
+                        .iter()
+                        .map(|name| Change {
+                            file: (*name).into(),
+                            before: Some(name.as_bytes().to_vec()),
+                            after: None
+                        })
+                        .collect(),
+                    before: Some(manifest.clone()),
+                    after: manifest.clone(),
+                },
+                Some(1)
+            ),
+            Err(StoreError::PendingRecovery)
+        ));
+        drop(store);
+        let store = Store::open(&user, &state).unwrap();
+        assert!(!store.has_resource_restore());
+        store.recover().unwrap();
+        for name in names {
+            assert_eq!(fs::read(user.join(name)).unwrap(), name.as_bytes());
+        }
+        assert_eq!(store.resource_manifest().unwrap(), Some(manifest));
+        assert!(!store.has_resource_restore());
+    }
 
     #[test]
     fn wakes_after_interruption_and_preserves_external_edits() {

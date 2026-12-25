@@ -1,6 +1,6 @@
 //! 配置源的快照及带恢复日志的文件事务。
 mod resource;
-pub use resource::ResourceUpdate;
+pub use resource::{ResourceRestore, ResourceUpdate};
 
 use serde::{Deserialize, Serialize};
 use std::{

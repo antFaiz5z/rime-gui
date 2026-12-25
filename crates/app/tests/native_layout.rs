@@ -170,11 +170,17 @@ fn check_catalog_navigation(window: &WorkbenchWindow) {
     );
     window.invoke_navigate(2);
     assert_eq!(window.get_resource_rows().row_count(), 3);
+    let extension_status =
+        if std::env::var("RIME_GUI_TEST_EXTENSIONS").as_deref() == Ok("available") {
+            "缺少资源"
+        } else {
+            "能力待确认"
+        };
     assert!(
         window
             .get_resource_rows()
             .iter()
-            .all(|row| row.status == "能力待确认")
+            .all(|row| row.status == extension_status)
     );
     window.invoke_navigate(3);
     assert_eq!(window.get_draft_count(), draft);
@@ -297,6 +303,31 @@ fn check_resource_dialogs(window: &WorkbenchWindow, directory: &std::path::Path)
     click(window, 28.0, 65.0);
     assert!(!window.get_dialog_open());
     assert!(!window.get_resource_can_apply());
+    if std::env::var("RIME_GUI_TEST_EXTENSIONS").as_deref() == Ok("available") {
+        let before = window.get_preview_text();
+        window.invoke_navigate(2);
+        window.invoke_open_resource("lua".into(), "安装资源".into());
+        assert_eq!(window.get_extension_action(), "确认安装");
+        assert!(window.get_extension_summary().contains("内容摘要 sha256:"));
+        window.invoke_extension_apply();
+        assert!(window.get_extension_summary().contains("已安装"));
+        click(window, 28.0, 65.0);
+        window.invoke_open_resource("lua".into(), "启用扩展".into());
+        assert_eq!(window.get_extension_action(), "加入草稿");
+        window.invoke_extension_apply();
+        assert!(window.get_preview_text().contains("lua_translator"));
+        assert!(!window.get_deploy_enabled());
+        assert!(
+            window
+                .get_about_components()
+                .iter()
+                .any(|entry| entry.name == "lua 隔离资源" && entry.version == "fixture-v1")
+        );
+        click(window, 28.0, 65.0);
+        window.invoke_draft_undo();
+        assert_eq!(window.get_preview_text(), before);
+        println!("Native extension preview, isolated install, shared draft, About and undo passed");
+    }
     window.invoke_navigate(3);
     println!("Native phrase and dictionary previews, export and cancel passed");
 }

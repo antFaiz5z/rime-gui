@@ -194,13 +194,16 @@ impl Manifest {
         for (id, resource) in &self.resources {
             let local_dictionary = resource.kind == ResourceKind::Dictionary
                 && resource.source_url == "local:dictionary";
+            let local_fixture = self.target == "synthetic"
+                && matches!(resource.kind, ResourceKind::Script | ResourceKind::Model)
+                && resource.source_url == "local:extension-fixture";
             let authority = resource
                 .source_url
                 .strip_prefix("https://")
                 .and_then(|source| source.split('/').next())
                 .unwrap_or_default();
             if !identifier(id)
-                || (!local_dictionary && authority.is_empty())
+                || (!local_dictionary && !local_fixture && authority.is_empty())
                 || authority.contains(['@', '?', '#'])
                 || resource.source_url.contains(['?', '#'])
                 || resource

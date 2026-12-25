@@ -79,9 +79,9 @@ pub(super) fn components(frontend: Option<Frontend>) -> Vec<Component> {
 }
 
 /// 版本摘要排除路径、快捷键和测试输入，只复制固定组件名、版本与证据状态。
-pub(super) fn version_summary(frontend: Option<Frontend>) -> String {
-    components(frontend)
-        .into_iter()
+pub(super) fn version_summary(components: &[Component]) -> String {
+    components
+        .iter()
         .map(|row| format!("{} · {} · {}", row.name, row.version, row.evidence))
         .collect::<Vec<_>>()
         .join("\n")
@@ -135,7 +135,7 @@ mod tests {
         }
         assert_eq!(project_url(-1), None);
         assert_eq!(project_url(999), None);
-        let summary = version_summary(None);
+        let summary = version_summary(&components(None));
         assert!(!summary.contains("/Users/"));
         assert!(!summary.contains("/home/"));
     }

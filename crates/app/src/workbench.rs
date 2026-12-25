@@ -13,6 +13,7 @@ mod appearance;
 mod automatic;
 mod bindings;
 mod catalog;
+mod extensions;
 mod guided;
 mod learning;
 mod phrases;
@@ -52,6 +53,7 @@ pub struct Workbench {
     deploy_issue: Option<&'static str>,
     phrases: phrases::Dialog,
     selected_dictionary: Option<String>,
+    extension_review: Option<extensions::Review>,
     resource_cancel: Option<Arc<AtomicBool>>,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
@@ -81,6 +83,7 @@ struct Sample {
     recovery_blocked: bool,
     resource_review: Option<resources::Review>,
     learning: learning::Learning,
+    extensions: Option<extensions::Fixture>,
 }
 const NAMES: [&str; 3] = [
     "default.custom.yaml",
@@ -123,6 +126,7 @@ impl Workbench {
                 recovery_blocked: false,
                 resource_review: None,
                 learning: learning::Learning::default(),
+                extensions: extensions::Fixture::selected(),
                 sources: guided::sample_sources(),
             })
         } else {
@@ -155,6 +159,7 @@ impl Workbench {
             deploy_issue: None,
             phrases: phrases::Dialog::default(),
             selected_dictionary: None,
+            extension_review: None,
             resource_cancel: None,
         })
     }
@@ -376,6 +381,11 @@ impl Workbench {
             return;
         };
         if sample.recovery_blocked {
+            return;
+        }
+        if action != 2 && extensions::blocked_deployment(sample) {
+            self.status = "扩展样本只验证引用草稿。撤销样本引用后可应用其余配置。".into();
+            self.deploy_issue = Some("自动部署已暂停 · 扩展样本待处理");
             return;
         }
         let result = (|| -> Result<(), String> {
@@ -686,9 +696,13 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     render_about(window, state);
     window.set_resource_rows(Rc::new(VecModel::from(resources::rows(state))).into());
     resources::render(window, state);
+    extensions::render(window, state);
     learning::render(window, state);
     let can_apply = state.sample.as_ref().is_some_and(|sample| {
-        sample.draft.plan.is_some() && !sample.recovery_blocked && state.recovery.review.is_none()
+        sample.draft.plan.is_some()
+            && !sample.recovery_blocked
+            && state.recovery.review.is_none()
+            && !extensions::blocked_deployment(sample)
     });
     window.set_deploy_enabled(can_apply);
     window.set_can_undo(state.draft().is_some_and(|draft| !draft.undo.is_empty()));
@@ -738,7 +752,10 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
             sample.deployments.status(&sample.target)
                 != Some(rime_gui_core::deployment::DeploymentStatus::Confirmed)
         });
-    let rows = about::components(frontend)
+    let mut components = about::components(frontend);
+    extensions::fill_about(state, &mut components);
+    window.set_about_version_summary(about::version_summary(&components).into());
+    let rows = components
         .into_iter()
         .map(|row| AboutComponentData {
             name: row.name.into(),
@@ -748,7 +765,6 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
         })
         .collect::<Vec<_>>();
     window.set_about_components(Rc::new(VecModel::from(rows)).into());
-    window.set_about_version_summary(about::version_summary(frontend).into());
     window.set_about_tool_shortcuts(about::tool_shortcuts().into());
     window.set_about_input_shortcuts(
         target
@@ -1126,6 +1142,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         s.section = value;
     });
     resources::bind(window, state.clone());
+    extensions::bind(window, state.clone());
     learning::bind(window, state.clone());
     handler!(
         on_search,
