@@ -1,7 +1,12 @@
 //! 鼠须管已选实例的配置工作台。耗时读取、试编译和写入在工作线程中执行。
 
 use std::{
-    cell::RefCell, collections::BTreeMap, path::PathBuf, rc::Rc, sync::mpsc, time::Duration,
+    cell::RefCell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::mpsc,
+    time::Duration,
 };
 
 use rime_gui_core::{
@@ -9,16 +14,17 @@ use rime_gui_core::{
     config_store::{SnapshotVersion, StoreError},
     config_yaml::ConfigValue,
     deployment::DeploymentResult,
-    deployment_observation::{BuildObservation, Observation},
+    deployment_observation::{BuildObservation, Observation, squirrel_running},
     frontend_deploy::{NativeDeployment, SelectedInstallation},
     frontend_discovery::Target,
-    squirrel_settings::{LayoutPreview, LayoutState, SquirrelSettings, state_directory},
+    frontend_evidence::EvidenceKey,
+    squirrel_settings::{
+        LayoutImport, LayoutPreview, LayoutState, SquirrelSettings, state_directory,
+    },
 };
 use slint::VecModel;
 
-use super::{
-    SettingRowData, Workbench, WorkbenchWindow, about::Component, refresh_and_schedule, row,
-};
+use super::{SettingRowData, Workbench, WorkbenchWindow, recovery, refresh_and_schedule, row};
 
 pub(super) const FIELD: &str = "squirrel.style/candidate_list_layout";
 const PATH: &str = "style/candidate_list_layout";
@@ -61,8 +67,13 @@ struct Session {
     undo: Vec<Option<Choice>>,
     redo: Vec<Option<Choice>>,
     versions: Vec<SnapshotVersion>,
-    recovery: Option<LayoutPreview>,
+    recovery: Option<RecoveryPreview>,
     observation: Option<PendingObservation>,
+}
+
+struct RecoveryPreview {
+    layout: LayoutPreview,
+    importing: bool,
 }
 
 struct PendingObservation {
@@ -72,7 +83,6 @@ struct PendingObservation {
 }
 
 struct View {
-    engine: String,
     explicit: bool,
     effective: String,
     theme_overrides: bool,
@@ -81,6 +91,7 @@ struct View {
     redo: bool,
     versions: Vec<SnapshotVersion>,
     recovery: Option<String>,
+    importing: bool,
 }
 
 impl Live {
@@ -165,21 +176,16 @@ impl Live {
         vec![setting]
     }
 
-    pub(super) fn component(&self) -> Option<Component> {
-        Some(Component {
-            name: "鼠须管配套试编译引擎".into(),
-            version: self.view.as_ref()?.engine.clone(),
-            evidence: "隔离编译产物 · 运行态待确认".into(),
-            project: 5,
-        })
-    }
-
     pub(super) fn versions(&self) -> Option<&[SnapshotVersion]> {
         self.view.as_ref().map(|view| view.versions.as_slice())
     }
 
     pub(super) fn recovery(&self) -> Option<&str> {
         self.view.as_ref()?.recovery.as_deref()
+    }
+
+    pub(super) fn importing(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.importing)
     }
 
     pub(super) fn cancel_recovery(&mut self) {
@@ -230,7 +236,6 @@ impl Session {
 
     fn view(&self) -> View {
         View {
-            engine: self.current.engine_version.clone(),
             explicit: self
                 .current_choice()
                 .map_or(self.current.explicit.is_some(), |choice| {
@@ -246,8 +251,56 @@ impl Session {
             undo: !self.undo.is_empty(),
             redo: !self.redo.is_empty(),
             versions: self.versions.clone(),
-            recovery: self.recovery.as_ref().map(diff),
+            recovery: self.recovery.as_ref().map(|preview| diff(&preview.layout)),
+            importing: self
+                .recovery
+                .as_ref()
+                .is_some_and(|preview| preview.importing),
         }
+    }
+
+    fn preview_package(&mut self, path: &Path, replace: bool) -> Result<String, String> {
+        if self.recovery.is_some() {
+            return Err("请先关闭当前差异预览".into());
+        }
+        match self
+            .settings
+            .preview_import(&recovery::read_package(path)?, replace)?
+        {
+            LayoutImport::Ready(layout) => {
+                self.recovery = Some(RecoveryPreview {
+                    layout,
+                    importing: true,
+                });
+                Ok("请核对候选列表默认排列的导入差异".into())
+            }
+            LayoutImport::KeepLocal { local, incoming } => Ok(format!(
+                "保留本地候选列表默认排列（{local}），配置包内的值为 {incoming}。"
+            )),
+            LayoutImport::Unchanged => Ok("候选列表默认排列已与配置包一致".into()),
+        }
+    }
+
+    fn export_package(&self, path: &Path, version: Option<&str>) -> Result<String, String> {
+        if !path.is_absolute()
+            || !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(".rime-config.json"))
+        {
+            return Err("请选择以 .rime-config.json 结尾的完整文件路径".into());
+        }
+        let directory = path
+            .parent()
+            .and_then(|path| path.canonicalize().ok())
+            .ok_or("配置包的保存目录不可用")?;
+        if directory.starts_with(self.settings.store().root()) {
+            return Err("请选择输入法配置目录外的保存位置".into());
+        }
+        let output = directory.join(path.file_name().ok_or("请填写配置包文件名")?);
+        let bytes = self.settings.export_layout(version)?;
+        recovery::write_new_package(&output, &bytes)?;
+        Ok("已导出候选列表默认排列".into())
     }
 
     fn set_draft(&mut self, choice: Option<Choice>) -> Result<(), String> {
@@ -430,8 +483,18 @@ pub(super) fn load_selected(
 }
 
 fn open(window: &slint::Weak<WorkbenchWindow>, shared: &Rc<RefCell<Workbench>>, recover: bool) {
-    let Some(target) = shared.borrow().targets.selected().cloned() else {
-        return;
+    let (target, evidence_key) = {
+        let state = shared.borrow();
+        let Some(target) = state.targets.selected().cloned() else {
+            return;
+        };
+        (
+            target,
+            state
+                .targets
+                .evidence()
+                .map(|evidence| evidence.key().clone()),
+        )
     };
     if target.frontend != Frontend::Squirrel || !cfg!(target_os = "macos") {
         return;
@@ -449,9 +512,15 @@ fn open(window: &slint::Weak<WorkbenchWindow>, shared: &Rc<RefCell<Workbench>>, 
     }
     start(window, shared, false, move || {
         let mut recovery_needed = recover;
+        let mut probe = None;
         let result = (|| -> Result<Session, String> {
             let settings =
                 SquirrelSettings::open(&target, &state_directory(&target, &state_base()?)?)?;
+            probe = evidence_key.map(|key| Probe {
+                key,
+                version: settings.engine_version().into(),
+                running: squirrel_running(&target).ok(),
+            });
             if recover {
                 settings
                     .store()
@@ -486,11 +555,13 @@ fn open(window: &slint::Weak<WorkbenchWindow>, shared: &Rc<RefCell<Workbench>>, 
                 }
                 .into(),
                 recovery_needed,
+                probe,
             },
             Err(error) => Completion {
                 session: None,
                 message: format!("鼠须管配置待核对 · {error}"),
                 recovery_needed,
+                probe,
             },
         }
     });
@@ -500,6 +571,13 @@ struct Completion {
     session: Option<Session>,
     message: String,
     recovery_needed: bool,
+    probe: Option<Probe>,
+}
+
+struct Probe {
+    key: EvidenceKey,
+    version: String,
+    running: Option<bool>,
 }
 
 fn start(
@@ -543,10 +621,16 @@ fn poll(
                 session: None,
                 message: "配置任务中断 · 请重新读取".into(),
                 recovery_needed: false,
+                probe: None,
             },
         };
         {
             let mut state = shared.borrow_mut();
+            if let Some(probe) = completion.probe {
+                state
+                    .targets
+                    .record_probe(&probe.key, &probe.version, probe.running);
+            }
             let selected = state
                 .recovery
                 .selection
@@ -624,6 +708,7 @@ fn operate(
                 session: Some(session),
                 message: result.unwrap_or_else(|error| error),
                 recovery_needed,
+                probe: None,
             }
         },
     );
@@ -737,24 +822,61 @@ pub(super) fn recovery_action(
                 let version = selection
                     .and_then(|index| session.versions.get(index))
                     .ok_or("请选择配置备份")?;
-                session.recovery = Some(session.settings.preview_restore(&version.id)?);
+                session.recovery = Some(RecoveryPreview {
+                    layout: session.settings.preview_restore(&version.id)?,
+                    importing: false,
+                });
                 Ok("请核对恢复前后的鼠须管补丁".into())
             }
             "confirm" => {
                 if session.draft.is_some() {
                     return Err("请先应用或撤销现有草稿".into());
                 }
-                let preview = session.recovery.clone().ok_or("请先预览恢复差异")?;
+                let review = session.recovery.as_ref().ok_or("请先预览配置差异")?;
+                let importing = review.importing;
+                let preview = review.layout.clone();
                 session.settings.apply(preview.clone())?;
+                let action = if importing {
+                    "已合并导入配置"
+                } else {
+                    "已恢复源配置"
+                };
                 Ok(match session.refresh_after_save(&preview) {
-                    Ok(()) => "已恢复源配置 · 等待部署".into(),
-                    Err(error) => format!("已恢复源配置 · 重新读取失败：{error}"),
+                    Ok(()) => format!("{action} · 等待部署"),
+                    Err(error) => format!("{action} · 重新读取失败：{error}"),
                 })
             }
             _ => {
                 session.refresh_versions()?;
-                Ok("备份范围 · 鼠须管前端配置".into())
+                Ok("备份范围 · 鼠须管前端配置。配置包仅迁移候选列表默认排列。".into())
             }
         },
     );
+}
+
+pub(super) fn package_action(
+    window: &slint::Weak<WorkbenchWindow>,
+    shared: &Rc<RefCell<Workbench>>,
+    path: PathBuf,
+    policy: i32,
+    importing: bool,
+) {
+    let selection = shared.borrow().recovery.selection;
+    operate(window, shared, Operation::Backup, move |session| {
+        if importing {
+            return session.preview_package(&path, policy == 1);
+        }
+        let version = if policy == 1 {
+            Some(
+                selection
+                    .and_then(|index| session.versions.get(index))
+                    .ok_or("请选择要导出的备份版本")?
+                    .id
+                    .as_str(),
+            )
+        } else {
+            None
+        };
+        session.export_package(&path, version)
+    });
 }

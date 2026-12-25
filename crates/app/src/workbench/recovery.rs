@@ -9,7 +9,7 @@ use rime_gui_core::{
 };
 use std::{
     collections::BTreeSet,
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::Path,
 };
@@ -55,21 +55,43 @@ pub(super) fn export_package(
     {
         return Err("配置在导出期间已变化，请重新导出".into());
     }
+    write_new_package(path, &package.bytes)?;
+    Ok(package.omitted)
+}
+
+pub(super) fn write_new_package(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(|_| "无法创建配置包，请选择尚不存在的文件名")?;
-    if file
-        .write_all(&package.bytes)
-        .and_then(|_| file.sync_all())
-        .is_err()
-    {
+    if file.write_all(bytes).and_then(|_| file.sync_all()).is_err() {
         drop(file);
         let _ = std::fs::remove_file(path);
         return Err("配置包写入失败，请核对可用空间".into());
     }
-    Ok(package.omitted)
+    Ok(())
+}
+
+pub(super) fn read_package(path: &Path) -> Result<Vec<u8>, String> {
+    if !path.is_absolute() {
+        return Err("请选择配置包的完整文件路径".into());
+    }
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let metadata = fs::metadata(path).map_err(|_| "无法打开配置包")?;
+    if !metadata.is_file() || metadata.len() > LIMIT {
+        return Err("配置包需要是 8 MiB 以内的普通文件".into());
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(|_| "无法打开配置包")?
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "无法读取配置包")?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("配置包超过大小限制".into());
+    }
+    Ok(bytes)
 }
 
 pub(super) fn backup(sample: &Sample) -> Result<Snapshot, String> {
@@ -98,15 +120,7 @@ impl Dialog {
         path: &Path,
         replace_conflicts: bool,
     ) -> Result<(), String> {
-        if !path.is_absolute() {
-            return Err("请选择配置包的完整文件路径".into());
-        }
-        let mut bytes = Vec::new();
-        File::open(path)
-            .map_err(|_| "无法打开配置包")?
-            .take(8 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "无法读取配置包")?;
+        let bytes = read_package(path)?;
         self.close_review(sample)?;
         let maintenance = sample
             .deployments

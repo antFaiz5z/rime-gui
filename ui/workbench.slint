@@ -226,6 +226,7 @@ export component WorkbenchWindow inherits Window {
     in property <string> task-status;
     in property <bool> deploy-enabled;
     in property <bool> deploy-observation-available;
+    in property <bool> platform-deploy-only;
     in property <bool> auto-enabled;
     in property <bool> auto-available;
     in property <string> auto-status;
@@ -571,12 +572,14 @@ export component WorkbenchWindow inherits Window {
                 HorizontalLayout {
                     spacing: 7px;
                     split-deploy := Rectangle {
-                        width: root.deployment-action == 1 ? 125px : root.deployment-action == 0 && root.draft-count > 0 ? 142px : root.auto-enabled ? 139px : 113px;
+                        property <int> action-mode: root.platform-deploy-only ? 2 : root.deployment-action;
+                        width: self.action-mode == 1 ? 125px : self.action-mode == 0 && root.draft-count > 0 ? 142px : root.auto-enabled ? 139px : 113px;
                         height: 27px;
                         border-radius: Theme.radius;
                         clip: true;
-                        property <string> action-label: root.deployment-action == 1 ? "仅应用更改" :
-                            root.deployment-action == 2 ? (root.auto-enabled ? "手动重新部署" : "重新部署") :
+                        property <string> action-label: root.platform-deploy-only && root.deploy-observation-available ? "手动部署" :
+                            self.action-mode == 1 ? "仅应用更改" :
+                            self.action-mode == 2 ? (root.auto-enabled ? "手动重新部署" : "重新部署") :
                             root.draft-count > 0 ? "应用并部署 (" + root.draft-count + ")" :
                             root.auto-enabled ? "手动重新部署" : "重新部署";
                         HorizontalLayout {
@@ -587,7 +590,7 @@ export component WorkbenchWindow inherits Window {
                                 emphasized: !root.auto-enabled; split: true;
                                 active: root.deploy-enabled && root.modal-kind == 0;
                                 opacity: root.deploy-enabled ? 1 : 0.48;
-                                clicked => { root.deploy(root.draft-count == 0 && root.deployment-action == 0 ? 2 : root.deployment-action); }
+                                clicked => { root.deploy(root.draft-count == 0 && split-deploy.action-mode == 0 ? 2 : split-deploy.action-mode); }
                             }
                             deploy-choices := WorkbenchButton {
                                 width: 24px;
@@ -595,9 +598,9 @@ export component WorkbenchWindow inherits Window {
                                 icon: @image-url("icons/down.svg");
                                 show-icon: true; icon-only: true; icon-size: 13px;
                                 emphasized: !root.auto-enabled; split: true;
-                                active: root.modal-kind == 0;
+                                active: root.modal-kind == 0 && (!root.platform-deploy-only || root.deploy-enabled);
                                 clicked => {
-                                    root.highlighted-action = root.deployment-action;
+                                    root.highlighted-action = root.platform-deploy-only ? 0 : root.deployment-action;
                                     deployment-menu.show();
                                 }
                                 Rectangle { x: 0; width: 1px; height: parent.height; background: Theme.on-accent.with-alpha(0.25); }
@@ -607,11 +610,14 @@ export component WorkbenchWindow inherits Window {
                                     y: parent.height + 4px;
                                     width: 190px;
                                     close-policy: close-on-click-outside;
-                                    property <[string]> actions: root.deploy-observation-available
+                                    property <[string]> actions: root.platform-deploy-only
+                                        ? (root.deploy-observation-available ? ["准备手动部署", "核对编译产物"] : ["仅部署已保存配置"])
+                                        : root.deploy-observation-available
                                         ? ["应用并部署", "仅应用更改", "仅部署已保存配置", "核对编译产物"]
                                         : ["应用并部署", "仅应用更改", "仅部署已保存配置"];
                                     function choose-action(index: int) {
-                                        if index == 3 { root.deploy(3); }
+                                        if root.platform-deploy-only { root.deploy(index + 2); }
+                                        else if index == 3 { root.deploy(3); }
                                         else { root.deployment-action = index; }
                                         deployment-menu.close();
                                         deploy-choices.focus();
@@ -1088,6 +1094,7 @@ export component WorkbenchWindow inherits Window {
                 can-import: root.can-import-package;
                 can-export: root.can-export-package;
                 importing: root.importing-recovery;
+                deploy-on-confirm: root.sample-mode;
                 package-path <=> root.package-path;
                 conflict-policy <=> root.import-conflict-policy;
                 export-selected <=> root.export-selected-version;

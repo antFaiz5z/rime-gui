@@ -204,14 +204,12 @@ pub struct ImportPreview {
     pub incompatible_files: Vec<String>,
 }
 
-pub fn prepare_import(
-    store: &Store,
-    target: ConfigTarget,
-    baseline_files: &[String],
-    payload: &[u8],
-    selected: &BTreeSet<String>,
-    replace_conflicts: &BTreeSet<ImportField>,
-) -> Result<ImportPreview, PackageError> {
+struct PortableOverlay {
+    name: String,
+    fields: Vec<(String, ConfigValue)>,
+}
+
+fn decode_package(payload: &[u8]) -> Result<(Frontend, Vec<PortableOverlay>), PackageError> {
     if payload.len() > MAX_PACKAGE_BYTES {
         return Err(PackageError::LimitExceeded);
     }
@@ -229,12 +227,45 @@ pub fn prepare_import(
             return Err(PackageError::InvalidFile(file.name));
         }
         let fields = checked_fields(&file)?;
-        checked.push((file.name, fields));
+        checked.push(PortableOverlay {
+            name: file.name,
+            fields,
+        });
     }
+    Ok((package.frontend, checked))
+}
+
+/// 仅提取平台适配器已验证的字段，包中其他覆盖不会进入写入计划。
+pub(crate) fn frontend_overlay_value(
+    payload: &[u8],
+    frontend: Frontend,
+    filename: &str,
+    key: &str,
+) -> Result<Option<ConfigValue>, PackageError> {
+    let (source_frontend, overlays) = decode_package(payload)?;
+    if source_frontend != frontend || frontend.yaml_override() != Some(filename) {
+        return Ok(None);
+    }
+    Ok(overlays
+        .into_iter()
+        .find(|overlay| overlay.name == filename)
+        .and_then(|overlay| overlay.fields.into_iter().find(|(path, _)| path == key))
+        .map(|(_, value)| value))
+}
+
+pub fn prepare_import(
+    store: &Store,
+    target: ConfigTarget,
+    baseline_files: &[String],
+    payload: &[u8],
+    selected: &BTreeSet<String>,
+    replace_conflicts: &BTreeSet<ImportField>,
+) -> Result<ImportPreview, PackageError> {
+    let (source_frontend, checked) = decode_package(payload)?;
     let mut plan = ChangePlan::capture(store, target, baseline_files)?;
     let mut conflicts = Vec::new();
     let mut incompatible_files = Vec::new();
-    for (file, fields) in checked {
+    for PortableOverlay { name: file, fields } in checked {
         if !selected.contains(&file) {
             continue;
         }
@@ -244,9 +275,10 @@ pub fn prepare_import(
                 | "weasel.custom.yaml"
                 | "fcitx5.custom.yaml"
                 | "ibus.custom.yaml"
+                | "ibus_rime.custom.yaml"
         );
         if frontend_specific
-            && (package.frontend != plan.target().frontend
+            && (source_frontend != plan.target().frontend
                 || plan.target().frontend.yaml_override() != Some(&file))
         {
             incompatible_files.push(file);

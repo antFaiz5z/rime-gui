@@ -37,7 +37,7 @@
 
 关于页刷新只读。结果绑定目标和检测批次，目标切换或新批次开始后，旧回调不能覆盖当前视图。禁止刷新触发安装、配置写入或部署；无须联网查询最新版本。项目链接指向已知上游，实际安装来源另列，未知来源保留说明。
 
-当前工作台已接入本地安装发现和实例选择。关于页分列安装版本、现存编译记录和已选鼠须管配套工具实际试编译的引擎版本。发现原生模块文件时，关于页和插件页同时记录文件证据。真实运行版本与模块加载仍单独核验。 [M5 验收记录](validation/m5.md)
+当前工作台已接入本地安装发现和实例选择。关于页分列安装版本、现存编译记录、所选鼠须管配套工具的试编译引擎版本及匹配的运行映像。关于页和插件页消费同一份模块证据。发现模块文件或匹配的应用进程时，实际引擎版本与模块加载状态仍待单独核验。结果绑定安装实例、规范化目录和检测批次。 [M5 验收记录](validation/m5.md)
 
 ## 路径发现与多实例
 
@@ -80,7 +80,7 @@ qdbus org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig fcitx:/
 
 `sync` 使用对应 `/sync` 路径。原生 Rust D-Bus 调用需按实时 introspection 验证签名，不能把 qdbus 命令参数的字符串形式直接当 wire 类型。
 
-Linux 适配器经会话 introspection 核对 `sv` 入参和空返回值，发送空字符串 variant。调用前复核会话唯一所有者、绑定实例和规范化目录。当前已通过签名差异、所有者变化、总线失败和请求受理的夹具测试。工作台开放自动部署前还需实测会话里的进程及目录绑定。[Controller 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/modules/dbus/dbusmodule.cpp#L425-L448)
+Linux 工作台已接入显式部署。适配器冻结当前会话总线地址与唯一所有者，复核进程、启动标识、账户、挂载命名空间、已加载的 Rime 插件文件及用户目录。用户目录取目标进程实际使用的 `FCITX_DATA_HOME`、`XDG_DATA_HOME` 或 `HOME`。随后通过 introspection 核对 `sv` 入参和空返回值，向该唯一所有者发送空字符串 variant。签名差异、所有者变化、目录解析、总线失败和请求受理已覆盖夹具，Linux 真实会话仍待验证。[Controller 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/modules/dbus/dbusmodule.cpp#L425-L448)、[StandardPaths 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/lib/fcitx-utils/standardpath.cpp#L127-L130)
 
 `fcitx5-remote -r` 的配置重读不能等同 Rime 重新部署；源码 `reloadConfig()` 只读取 `conf/rime.conf` 并更新插件配置，`setSubConfig("deploy")` 才触发部署。依据：[官方 D-Bus 文档](https://fcitx-im.org/wiki/DBus_Interface)、[维护者说明](https://github.com/fcitx/fcitx5-rime/issues/142#issuecomment-3348728640)、[rimeengine.cpp:357–368](https://github.com/fcitx/fcitx5-rime/blob/6ba1fa41f281b89f8b2e5596816af5bba6171c3c/src/rimeengine.cpp#L357)。D-Bus 调用返回同样只证明动作受理；部署通知在插件进程内，跨进程完成检测仍需实测协议或产物/日志证据。
 
@@ -89,6 +89,8 @@ Linux 适配器经会话 introspection 核对 `sv` 入参和空返回值，发�
 源码提供 IBus 菜单属性 `deploy`：停止 Rime、以 full_check 重启、刷新引擎。**尚未核对到稳定、面向外部管理 GUI 的部署 CLI 契约**；首版降级为明确提示通过 IBus-Rime 菜单部署。不能发明 `ibus-rime --deploy`，也不能把重启整个 IBus 守护进程当无副作用的部署方式。通过 IBus 输入上下文 `PropertyActivate` 自动化是否能可靠定位目标实例，应另行验证后再启用。
 
 证据：[rime_engine.c:565–584](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_engine.c#L565)。
+
+工作台的「手动部署」记录目标、配置来源和编译产物基线，再提示从 IBus-Rime 菜单重新部署。如果用户补丁显式设置了布尔值 `style/inline_preedit`，可通过「核对编译产物」检查新产物中的值。观察期间源配置发生变化会要求重新准备。找到相容产物时，运行态继续待确认。[IBus-Rime 1.5.0 设置](https://github.com/rime/ibus-rime/blob/1.5.0/rime_settings.c#L47-L86)、[原生菜单部署](https://github.com/rime/ibus-rime/blob/1.5.0/rime_engine.c#L531-L540)
 
 采用 librime 默认构建目录时，小狼毫和 IBus 的前端产物分别为 `build/weasel.yaml` 和 `build/ibus_rime.yaml`。适配器可观察其中的预期有效值，运行态仍需对应会话证据。覆盖 `staging_dir` 的发行版需要另行校验。[librime 默认目录](https://github.com/rime/librime/blob/1.16.0/src/rime/setup.cc#L58-L65)、[IBus 初始化与部署](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_main.c#L23-L49)
 

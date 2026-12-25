@@ -18,6 +18,7 @@ mod guided;
 mod learning;
 mod live;
 mod phrases;
+mod platform_deployment;
 mod recovery;
 mod resources;
 mod targets;
@@ -58,6 +59,7 @@ pub struct Workbench {
     extension_review: Option<extensions::Review>,
     targets: targets::Picker,
     live: live::Live,
+    platform_deployment: platform_deployment::State,
     resource_cancel: Option<Arc<AtomicBool>>,
 }
 type DraftEdits = BTreeMap<(Scope, String), PatchEdit>;
@@ -166,6 +168,7 @@ impl Workbench {
             extension_review: None,
             targets: targets::Picker::default(),
             live: live::Live::default(),
+            platform_deployment: platform_deployment::State::default(),
             resource_cancel: None,
         })
     }
@@ -200,11 +203,16 @@ impl Workbench {
         self.sample.is_some() || self.busy
     }
     fn clear_selection(&mut self) {
-        if self.busy || self.live.busy || self.live.draft_count() > 0 {
+        if self.busy
+            || self.live.busy
+            || self.platform_deployment.busy()
+            || self.live.draft_count() > 0
+        {
             return;
         }
         self.directory = None;
         self.targets.clear();
+        self.platform_deployment.clear();
         self.live = live::Live::default();
         self.sample = None;
         self.automatic.set_enabled(false, false);
@@ -741,8 +749,22 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             && state.recovery.review.is_none()
             && !extensions::blocked_deployment(sample)
     });
-    window.set_deploy_enabled(can_apply || state.live.can_deploy() && !state.targets.loading);
-    window.set_deploy_observation_available(state.live.ready());
+    let platform_deploy = state
+        .targets
+        .selected()
+        .is_some_and(platform_deployment::State::available);
+    let manual_observation = state
+        .targets
+        .selected()
+        .is_some_and(platform_deployment::State::observation_available);
+    window.set_platform_deploy_only(platform_deploy);
+    window.set_deploy_enabled(
+        can_apply
+            || !state.targets.loading
+                && (state.live.can_deploy()
+                    || platform_deploy && !state.platform_deployment.busy()),
+    );
+    window.set_deploy_observation_available(state.live.ready() || manual_observation);
     window.set_can_undo(
         state.live.can_undo() && !state.targets.loading
             || state.draft().is_some_and(|draft| !draft.undo.is_empty()),
@@ -812,9 +834,8 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
     let mut components = about::components(frontend);
     extensions::fill_about(state, &mut components);
     if let Some(target) = discovered {
-        targets::fill_about(target, &mut components);
+        targets::fill_about(target, state.targets.evidence(), &mut components);
     }
-    components.extend(state.live.component());
     window.set_about_version_summary(about::version_summary(&components).into());
     let rows = components
         .into_iter()
@@ -882,13 +903,14 @@ fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
         .is_some_and(|sample| !sample.recovery_blocked);
     let live_available = state.live.ready() && !state.live.busy && !state.live.recovery_needed;
     window.set_can_backup(available || live_available);
-    window.set_can_export_package(available);
-    window.set_can_import_package(available);
+    window.set_can_export_package(available || live_available);
+    window.set_can_import_package(available || live_available);
     window.set_importing_recovery(
-        dialog
-            .review
-            .as_ref()
-            .is_some_and(|review| review.importing),
+        state.live.importing()
+            || dialog
+                .review
+                .as_ref()
+                .is_some_and(|review| review.importing),
     );
     window.set_can_review_recovery((available || live_available) && selected.is_some());
     window.set_can_confirm_recovery(
@@ -1169,8 +1191,12 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         move || {
-            if let Some(window) = weak.upgrade() {
-                render_about(&window, &shared.borrow());
+            if shared.borrow().sample_mode() {
+                if let Some(window) = weak.upgrade() {
+                    render_about(&window, &shared.borrow());
+                }
+            } else {
+                targets::refresh(&weak, &shared);
             }
         }
     });
@@ -1306,6 +1332,16 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         move |path, policy, importing| {
+            if !shared.borrow().sample_mode() {
+                live::package_action(
+                    &weak,
+                    &shared,
+                    PathBuf::from(path.as_str()),
+                    policy,
+                    importing,
+                );
+                return;
+            }
             let mut state = shared.borrow_mut();
             let Workbench {
                 sample,
@@ -1416,8 +1452,22 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_deploy(move |action| {
-            if !shared.borrow().sample_mode() {
-                live::deploy(&weak, &shared, action);
+            let (sample, platform) = {
+                let state = shared.borrow();
+                (
+                    state.sample_mode(),
+                    state
+                        .targets
+                        .selected()
+                        .is_some_and(platform_deployment::State::available),
+                )
+            };
+            if !sample {
+                if platform {
+                    platform_deployment::run(&weak, &shared, action);
+                } else {
+                    live::deploy(&weak, &shared, action);
+                }
                 return;
             }
             start_job(&weak, &shared, action != 2, move |job| job.deploy(action));

@@ -174,10 +174,13 @@ fn inspect(sample: Option<&Sample>, module: NativeModule) -> Report {
 fn reported(state: &Workbench, module: NativeModule) -> Report {
     let mut report = inspect(state.sample.as_ref(), module);
     if !state.sample_mode() {
-        report.disk_module = state
-            .targets
-            .selected()
-            .is_some_and(|target| target.module_files.iter().any(|(kind, _)| *kind == module));
+        if let Some(target) = state.targets.evidence() {
+            let evidence = target.module(module);
+            report.disk_module = evidence.file_observed;
+            report.status.capability = evidence.runtime;
+        } else if let Some(target) = state.targets.selected() {
+            report.disk_module = target.module_files.iter().any(|(kind, _)| *kind == module);
+        }
     }
     report
 }

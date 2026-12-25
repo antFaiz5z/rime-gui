@@ -449,6 +449,9 @@ fn check_discovered_target() {
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     let phase = std::cell::Cell::new(0);
     let original = RefCell::new(None::<(PathBuf, Option<Vec<u8>>)>);
+    let package_directory = RefCell::new(None::<tempfile::TempDir>);
+    let exported_source = RefCell::new(None::<Vec<u8>>);
+    let imported = std::cell::Cell::new(false);
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -530,6 +533,7 @@ fn check_discovered_target() {
                     assert_eq!(directory, expected_root, "写入目标必须是约定的隔离目录");
                     assert!(directory.starts_with(&temporary) && directory != temporary,
                         "隔离写入目标必须位于本次临时工作区内");
+                    *package_directory.borrow_mut() = Some(tempfile::tempdir_in(&temporary).unwrap());
                     window.invoke_deploy(1);
                     phase.set(5);
                 } else {
@@ -543,6 +547,20 @@ fn check_discovered_target() {
                 let baseline = original.borrow();
                 let (path, expected) = baseline.as_ref().unwrap();
                 assert_ne!(fs::read(path).ok().as_ref(), expected.as_ref(), "确认保存应改变隔离文件");
+                *exported_source.borrow_mut() = Some(fs::read(path).unwrap());
+                let package = package_directory.borrow().as_ref().unwrap().path().join("layout.rime-config.json");
+                assert!(window.get_can_export_package());
+                window.invoke_recovery_package(package.to_string_lossy().as_ref().into(), 0, false);
+                phase.set(9);
+                return;
+            }
+            if phase.get() == 9 {
+                if window.get_recovery_busy() { return; }
+                let package = package_directory.borrow().as_ref().unwrap().path().join("layout.rime-config.json");
+                let content = fs::read_to_string(package).expect("应导出配置包");
+                assert!(content.contains("style/candidate_list_layout"));
+                assert!(!content.contains("comment_font_point"), "包中只迁移受支持的设置项");
+                assert!(!content.contains("fixture default"), "本地注释保留在本地备份");
                 window.invoke_recovery_action("open".into());
                 phase.set(6);
                 return;
@@ -567,7 +585,52 @@ fn check_discovered_target() {
                 if window.get_can_confirm_recovery() || !window.get_deploy_enabled() { return; }
                 assert_eq!(window.get_draft_count(), 0);
                 println!("Native isolated Squirrel confirmed save and initial-version recovery passed");
+                if !imported.get() {
+                    let baseline = original.borrow();
+                    let (path, expected) = baseline.as_ref().unwrap();
+                    assert_eq!(fs::read(path).ok().as_ref(), expected.as_ref());
+                    let package = package_directory.borrow().as_ref().unwrap().path().join("layout.rime-config.json");
+                    assert!(window.get_can_import_package());
+                    window.invoke_recovery_package(package.to_string_lossy().as_ref().into(), 0, true);
+                    phase.set(10);
+                    return;
+                }
+                println!("Native isolated Squirrel package export, conflict policy, confirmed import and rollback passed");
                 phase.set(4);
+            }
+            if phase.get() == 10 {
+                if window.get_recovery_busy() { return; }
+                assert!(window.get_recovery_status().contains("保留本地"));
+                assert!(!window.get_can_confirm_recovery());
+                let baseline = original.borrow();
+                let (path, expected) = baseline.as_ref().unwrap();
+                assert_eq!(fs::read(path).ok().as_ref(), expected.as_ref(), "默认冲突策略保留本地文件");
+                let package = package_directory.borrow().as_ref().unwrap().path().join("layout.rime-config.json");
+                window.invoke_recovery_package(package.to_string_lossy().as_ref().into(), 1, true);
+                phase.set(11);
+                return;
+            }
+            if phase.get() == 11 {
+                if window.get_recovery_busy() { return; }
+                assert!(window.get_can_confirm_recovery());
+                assert!(window.get_importing_recovery());
+                assert!(window.get_recovery_preview().contains("candidate_list_layout"));
+                let baseline = original.borrow();
+                let (path, expected) = baseline.as_ref().unwrap();
+                assert_eq!(fs::read(path).ok().as_ref(), expected.as_ref(), "导入预览保留原始配置");
+                window.invoke_recovery_confirm();
+                phase.set(12);
+                return;
+            }
+            if phase.get() == 12 {
+                if window.get_recovery_busy() { return; }
+                assert!(!window.get_can_confirm_recovery());
+                let baseline = original.borrow();
+                let (path, _) = baseline.as_ref().unwrap();
+                assert_eq!(fs::read(path).ok(), *exported_source.borrow(), "导入只改受支持字段并保留其余原始内容");
+                imported.set(true);
+                phase.set(6);
+                return;
             }
             if phase.get() == 3 {
                 if window.get_draft_count() != 0 || !window.get_can_redo() { return; }

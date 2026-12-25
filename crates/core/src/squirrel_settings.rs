@@ -16,6 +16,7 @@ use crate::{
     config_store::{Change, Snapshot, Store},
     config_yaml::{ConfigValue, PatchEdit, compiled_value, edit_patch, patch_value},
     frontend_discovery::Target,
+    migration::{export_overlays, frontend_overlay_value},
     resource_plan::digest,
 };
 
@@ -46,6 +47,12 @@ impl LayoutPreview {
     pub fn change(&self) -> &Change {
         &self.change
     }
+}
+
+pub enum LayoutImport {
+    Ready(LayoutPreview),
+    KeepLocal { local: String, incoming: String },
+    Unchanged,
 }
 
 pub struct SquirrelSettings {
@@ -283,19 +290,7 @@ impl SquirrelSettings {
             .read(&[FILE.into()])
             .map_err(|error| error.to_string())?;
         let bytes = snapshot.files[FILE].as_deref();
-        let explicit = bytes
-            .map(|bytes| std::str::from_utf8(bytes).map_err(|_| "鼠须管补丁需要 UTF-8"))
-            .transpose()?
-            .map(|text| patch_value(text, PATH).map_err(|error| error.to_string()))
-            .transpose()?
-            .flatten();
-        let explicit = match explicit {
-            None => None,
-            Some(ConfigValue::String(value)) if matches!(value.as_str(), "stacked" | "linear") => {
-                Some(value)
-            }
-            _ => return Err("候选布局包含未知值，保留原值".into()),
-        };
+        let explicit = checked_layout_override(bytes)?;
         let (effective, theme_overrides) = self.compile(bytes)?;
         Ok(LayoutState {
             effective,
@@ -346,6 +341,64 @@ impl SquirrelSettings {
             effective,
             engine_version: self.identity.version.clone(),
         })
+    }
+
+    /// 仅迁移当前适配器能试编译并校验的覆盖键。
+    pub fn export_layout(&self, revision: Option<&str>) -> Result<Vec<u8>, String> {
+        let names = [FILE.into()];
+        let snapshot = match revision {
+            Some(id) => self.store.load_snapshot(id),
+            None => self.store.read(&names),
+        }
+        .map_err(|error| error.to_string())?;
+        let original = snapshot.files.get(FILE).and_then(Option::as_deref);
+        let value =
+            checked_layout_override(original)?.ok_or("此版本没有显式设置候选列表默认排列")?;
+        let portable = edit_patch(None, PATH, &PatchEdit::Set(ConfigValue::String(value)))
+            .map_err(|error| error.to_string())?
+            .map(String::into_bytes);
+        if revision.is_none()
+            && self
+                .store
+                .read(&names)
+                .map_err(|error| error.to_string())?
+                .files
+                != snapshot.files
+        {
+            return Err("配置在导出期间已变化，请重新导出".into());
+        }
+        let projected = Snapshot {
+            files: BTreeMap::from([(FILE.into(), portable)]),
+            ..snapshot
+        };
+        let package =
+            export_overlays(&projected, Frontend::Squirrel).map_err(|error| error.to_string())?;
+        if !package.omitted.is_empty() {
+            return Err("候选列表默认排列无法导出".into());
+        }
+        Ok(package.bytes)
+    }
+
+    pub fn preview_import(&self, payload: &[u8], replace: bool) -> Result<LayoutImport, String> {
+        let incoming = match frontend_overlay_value(payload, Frontend::Squirrel, FILE, PATH)
+            .map_err(|error| error.to_string())?
+        {
+            Some(ConfigValue::String(value)) if matches!(value.as_str(), "stacked" | "linear") => {
+                value
+            }
+            Some(_) => return Err("配置包中的候选列表默认排列无效".into()),
+            None => return Err("配置包没有受支持的鼠须管候选列表默认排列".into()),
+        };
+        let preview = self.preview_layout(Some(&incoming))?;
+        if let Some(local) = checked_layout_override(preview.change.before.as_deref())? {
+            if local == incoming {
+                return Ok(LayoutImport::Unchanged);
+            }
+            if !replace {
+                return Ok(LayoutImport::KeepLocal { local, incoming });
+            }
+        }
+        Ok(LayoutImport::Ready(preview))
     }
 
     pub fn preview_restore(&self, version: &str) -> Result<LayoutPreview, String> {
@@ -402,6 +455,18 @@ impl SquirrelSettings {
     }
 }
 
+fn checked_layout_override(bytes: Option<&[u8]>) -> Result<Option<String>, String> {
+    let Some(bytes) = bytes else { return Ok(None) };
+    let source = std::str::from_utf8(bytes).map_err(|_| "鼠须管补丁需要 UTF-8")?;
+    match patch_value(source, PATH).map_err(|error| error.to_string())? {
+        None => Ok(None),
+        Some(ConfigValue::String(value)) if matches!(value.as_str(), "stacked" | "linear") => {
+            Ok(Some(value))
+        }
+        _ => Err("候选布局包含未知值，保留原值".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,6 +507,23 @@ mod tests {
         assert!(after.contains("# personal settings") && after.contains("custom/unknown: keep"));
         settings.apply(preview).unwrap();
         let initial = settings.store().initial().unwrap().unwrap();
+        let initial_package = settings.export_layout(Some(&initial.id)).unwrap();
+        let current_package = settings.export_layout(None).unwrap();
+        assert!(matches!(
+            settings.preview_import(&current_package, false).unwrap(),
+            LayoutImport::Unchanged
+        ));
+        assert!(
+            matches!(settings.preview_import(&initial_package, false).unwrap(), LayoutImport::KeepLocal { local, incoming } if local == "linear" && incoming == "stacked")
+        );
+        let package_preview = settings.preview_import(&initial_package, true).unwrap();
+        assert!(
+            matches!(package_preview, LayoutImport::Ready(preview) if preview.effective == "stacked")
+        );
+        assert_eq!(
+            settings.layout().unwrap().explicit.as_deref(),
+            Some("linear")
+        );
         let restored = settings.preview_restore(&initial.id).unwrap();
         settings.apply(restored).unwrap();
         assert_eq!(fs::read(target.user_dir.join(FILE)).unwrap(), original);
@@ -474,5 +556,39 @@ mod tests {
         assert!(text.contains("custom/value: false"));
         assert!(settings.store().initial().unwrap().is_none());
         assert_eq!(settings.layout().unwrap().effective, "linear");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn revoked_directory_write_permission_preserves_the_patch_and_allows_recovery() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let Some(target) = target(workspace.path()) else {
+            return;
+        };
+        let path = target.user_dir.join(FILE);
+        let original = b"patch:\n  style/candidate_list_layout: stacked\n";
+        fs::write(&path, original).unwrap();
+        let settings = SquirrelSettings::open(&target, &workspace.path().join("state")).unwrap();
+        let preview = settings.preview_layout(Some("linear")).unwrap();
+        let writable = fs::metadata(&target.user_dir).unwrap().permissions();
+        fs::set_permissions(&target.user_dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = settings.apply(preview.clone());
+        fs::set_permissions(&target.user_dir, writable).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(matches!(
+            settings.store().versions(),
+            Err(crate::config_store::StoreError::PendingRecovery)
+        ));
+        settings.store().recover().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        settings.apply(preview).unwrap();
+        assert_eq!(
+            settings.layout().unwrap().explicit.as_deref(),
+            Some("linear")
+        );
     }
 }

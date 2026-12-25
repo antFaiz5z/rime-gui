@@ -11,6 +11,7 @@ use std::{
 use rime_gui_core::{
     config::Frontend,
     frontend_discovery::{self, Target},
+    frontend_evidence::{EvidenceKey, EvidenceReport, ProcessEvidence},
 };
 use slint::{ComponentHandle, SharedString, VecModel};
 
@@ -23,6 +24,7 @@ pub(super) struct Picker {
     selected: Option<String>,
     pub(super) loading: bool,
     generation: u64,
+    evidence: Option<EvidenceReport>,
 }
 
 impl Picker {
@@ -36,10 +38,36 @@ impl Picker {
         !self.entries.is_empty()
     }
 
+    pub(super) fn evidence(&self) -> Option<&EvidenceReport> {
+        self.evidence.as_ref()
+    }
+
+    pub(super) fn record_probe(&mut self, key: &EvidenceKey, version: &str, running: Option<bool>) {
+        let current = self.evidence.as_ref().is_some_and(|report| {
+            self.selected()
+                .is_some_and(|target| report.matches(target, self.generation))
+        });
+        if current && let Some(report) = self.evidence.as_mut() {
+            if !report.record_helper(key, version) {
+                return;
+            }
+            if let Some(running) = running {
+                report.record_process(key, running);
+            }
+        }
+    }
+
+    fn reset_evidence(&mut self) {
+        self.evidence = self
+            .selected()
+            .and_then(|target| EvidenceReport::from_discovery(target, self.generation).ok());
+    }
+
     pub(super) fn clear(&mut self) {
         self.selected = None;
         self.generation = self.generation.wrapping_add(1);
         self.loading = false;
+        self.evidence = None;
     }
 
     fn select(&mut self, index: i32) -> Option<PathBuf> {
@@ -47,8 +75,11 @@ impl Picker {
             return None;
         }
         let entry = self.entries.get(usize::try_from(index).ok()?)?;
+        let directory = entry.user_dir.clone();
         self.selected = Some(entry.id.clone());
-        Some(entry.user_dir.clone())
+        self.generation = self.generation.wrapping_add(1);
+        self.reset_evidence();
+        Some(directory)
     }
 
     fn apply_scan(
@@ -67,6 +98,7 @@ impl Picker {
             .selected()
             .is_some_and(|target| Some(&target.user_dir) == previous_dir.as_ref())
         {
+            self.reset_evidence();
             return;
         }
         self.selected = None;
@@ -85,6 +117,7 @@ impl Picker {
                 self.selected = Some(target.id.clone());
             }
         }
+        self.reset_evidence();
     }
 }
 
@@ -107,7 +140,11 @@ fn version(target: &Target) -> String {
     }
 }
 
-pub(super) fn fill_about(target: &Target, rows: &mut Vec<Component>) {
+pub(super) fn fill_about(
+    target: &Target,
+    evidence: Option<&EvidenceReport>,
+    rows: &mut Vec<Component>,
+) {
     let id = match target.frontend {
         Frontend::Squirrel => 1,
         Frontend::Weasel => 2,
@@ -115,14 +152,39 @@ pub(super) fn fill_about(target: &Target, rows: &mut Vec<Component>) {
         Frontend::IBus => 4,
     };
     if let Some(row) = rows.iter_mut().find(|row| row.project == id) {
-        row.version = version(target);
-        row.evidence = format!("{} · 运行态待确认", target.evidence);
+        row.version = evidence
+            .and_then(|report| {
+                report.installed_version.clone().or_else(|| {
+                    report
+                        .build_version
+                        .as_ref()
+                        .map(|build| format!("构建版 {build}"))
+                })
+            })
+            .unwrap_or_else(|| version(target));
+        let process = match evidence.map(|report| report.process) {
+            Some(ProcessEvidence::MatchingImage) => " · 已发现唯一匹配的运行映像",
+            Some(ProcessEvidence::Absent) => " · 未发现唯一匹配的运行映像",
+            _ => "",
+        };
+        row.evidence = format!("{}{process} · 运行态待确认", target.evidence);
     }
-    if let Some(version) = &target.compiled_engine_version {
+    if let Some(version) = evidence
+        .and_then(|report| report.compiled_engine_version.as_ref())
+        .or(target.compiled_engine_version.as_ref())
+    {
         rows.push(Component {
             name: "现存编译记录中的 librime".into(),
             version: version.clone(),
             evidence: "目标目录的编译产物 · 当前运行版本待确认".into(),
+            project: 5,
+        });
+    }
+    if let Some(version) = evidence.and_then(|report| report.helper_engine_version.as_ref()) {
+        rows.push(Component {
+            name: "鼠须管配套试编译引擎".into(),
+            version: version.clone(),
+            evidence: "隔离编译产物 · 运行态待确认".into(),
             project: 5,
         });
     }
@@ -158,16 +220,18 @@ pub(super) fn render(window: &WorkbenchWindow, state: &Workbench) {
             .map_or(-1, |index| index as i32),
     );
     window.set_target_scanning(picker.loading);
-    window.set_target_scan_status(SharedString::from(if state.live.busy {
-        "配置任务进行中，请等待完成。"
-    } else if state.live.draft_count() > 0 {
-        "请先应用或撤销当前目标的草稿。"
-    } else {
-        match (picker.loading, picker.entries.is_empty()) {
-            (true, _) | (false, true) => "",
-            (false, false) => "选择要管理的安装实例。当前可查看安装与目录证据。",
-        }
-    }));
+    window.set_target_scan_status(SharedString::from(
+        if state.live.busy || state.platform_deployment.busy() {
+            "配置任务进行中，请等待完成。"
+        } else if state.live.draft_count() > 0 {
+            "请先应用或撤销当前目标的草稿。"
+        } else {
+            match (picker.loading, picker.entries.is_empty()) {
+                (true, _) | (false, true) => "",
+                (false, false) => "选择要管理的安装实例。当前可查看安装与目录证据。",
+            }
+        },
+    ));
 }
 
 pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
@@ -182,7 +246,11 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
         window.on_target_select(move |index| {
             {
                 let mut state = shared.borrow_mut();
-                if state.sample_mode() || state.live.busy || state.live.draft_count() > 0 {
+                if state.sample_mode()
+                    || state.live.busy
+                    || state.platform_deployment.busy()
+                    || state.live.draft_count() > 0
+                {
                     return false;
                 }
                 let Some(directory) = state.targets.select(index) else {
@@ -190,6 +258,7 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
                 };
                 state.directory = Some(directory);
                 state.live = live::Live::default();
+                state.platform_deployment.clear();
                 state.recovery = Default::default();
                 state.status = "已选择安装实例 · 配置与部署能力待核对".into();
             }
@@ -209,12 +278,14 @@ pub(super) fn refresh(window: &slint::Weak<WorkbenchWindow>, state: &Rc<RefCell<
         if workbench.sample_mode()
             || workbench.targets.loading
             || workbench.live.busy
+            || workbench.platform_deployment.busy()
             || workbench.live.draft_count() > 0
         {
             return;
         }
         workbench.targets.generation = workbench.targets.generation.wrapping_add(1);
         workbench.targets.loading = true;
+        workbench.platform_deployment.clear();
         workbench.targets.generation
     };
     refresh_and_schedule(window, state);
@@ -287,11 +358,17 @@ mod tests {
         assert!(picker.selected().is_none());
         assert_eq!(picker.select(1).as_ref(), Some(&user_dir));
         assert_eq!(picker.selected().unwrap().id, "second");
-        picker.apply_scan(0, vec![entry("second"), entry("first")], Some(&user_dir));
+        picker.apply_scan(0, vec![entry("first")], Some(&user_dir));
+        assert_eq!(picker.selected().unwrap().id, "second");
+        picker.apply_scan(
+            picker.generation,
+            vec![entry("second"), entry("first")],
+            Some(&user_dir),
+        );
         assert_eq!(picker.selected().unwrap().id, "second");
         let mut relocated = entry("second");
         relocated.user_dir = root.path().join("relocated");
-        picker.apply_scan(0, vec![relocated], Some(&user_dir));
+        picker.apply_scan(picker.generation, vec![relocated], Some(&user_dir));
         assert!(picker.selected().is_none());
     }
 

@@ -19,6 +19,7 @@ export component BackupPanel inherits Rectangle {
     in property <bool> preview-open;
     in property <bool> has-drafts;
     in property <bool> importing;
+    in property <bool> deploy-on-confirm: true;
     in-out property <string> package-path;
     in-out property <int> conflict-policy;
     in-out property <bool> export-selected;
@@ -151,7 +152,9 @@ export component BackupPanel inherits Rectangle {
                 }
             }
             if root.preview-open : WorkbenchButton {
-                label: root.importing ? "合并导入并部署" : "回滚并部署"; emphasized: true;
+                label: root.importing
+                    ? (root.deploy-on-confirm ? "合并导入并部署" : "合并导入")
+                    : (root.deploy-on-confirm ? "回滚并部署" : "确认回滚"); emphasized: true;
                 active: root.can-confirm && !root.busy && !root.has-drafts;
                 clicked => { root.confirm-restore(); }
             }
