@@ -205,8 +205,10 @@ fn check_modal_dismissal(window: &WorkbenchWindow) {
         assert_eq!(window.get_task_status(), status, "关闭事件不应触发背景部署");
     }
 
+    window.invoke_section(2);
     let list_x = width - 298.0 - 82.0;
-    click(window, list_x, 434.0);
+    let list_y = 245.0;
+    click(window, list_x, list_y);
     assert!(window.get_dialog_open(), "规则列表应打开编辑对话框");
     let initial_rules = window.get_list_value();
     key(window, "x");
@@ -214,7 +216,7 @@ fn check_modal_dismissal(window: &WorkbenchWindow) {
     click(window, width - 120.0, height - 18.0);
     assert!(!window.get_dialog_open(), "底栏遮罩应关闭对话框");
     assert_eq!(window.get_test_text(), "n", "关闭时不应更改试输入");
-    click(window, list_x, 434.0);
+    click(window, list_x, list_y);
     assert_eq!(
         window.get_list_value(),
         initial_rules,
@@ -227,6 +229,7 @@ fn check_modal_dismissal(window: &WorkbenchWindow) {
         "关闭弹窗应保留已有配置草稿"
     );
     assert_eq!(window.get_theme_preference(), theme, "关闭弹窗不应保存偏好");
+    window.invoke_section(0);
     println!("Click-away canceled all four dialogs without activating background controls");
 }
 
@@ -386,14 +389,15 @@ fn main() {
         assert_eq!(window.get_test_text(), "中文输入 · 字体回退测试");
     }
     // 拉长只读样本的标题和路径，检查两栏和三栏模式下的换行与控件定位。
+    window.invoke_section(1);
     let mut layout_rows: Vec<_> = window.get_rows().iter().collect();
     let resource = layout_rows
         .iter_mut()
-        .find(|row| row.id == "grammar/language")
+        .find(|row| row.id == "squirrel.style/font_face")
         .unwrap();
-    resource.title = "用于候选排序、上下文识别与词组匹配的语言模型资源".into();
+    resource.title = "候选窗使用的字体以及缺少字形时的回退字体".into();
     resource.path =
-        "grammar/candidate_ranking/contextual_language_model/optional_resource_identifier".into();
+        "style/candidate_window/font_fallback/missing_glyph/optional_resource_identifier".into();
     window.set_rows(Rc::new(slint::VecModel::from(layout_rows)).into());
     let scenarios: Vec<(u32, i32)> = [960, 1080, 1120, 1280, 1440]
         .into_iter()
@@ -413,6 +417,7 @@ fn main() {
         let mut cursor = timer_state.borrow_mut();
         if cursor.0 == scenarios.len() {
             if !cursor.1 {
+                window.invoke_section(0);
                 check_keyboard_routing(&window);
                 check_modal_dismissal(&window);
                 check_workbench_controls(&window);

@@ -810,154 +810,141 @@ fn render_recovery(window: &WorkbenchWindow, state: &Workbench) {
 
 fn common_rows(state: &Workbench) -> Vec<SettingRowData> {
     let enabled = state.sample_mode();
-    let mut rows = vec![
-        row("menu", "候选菜单", "menu", "group", "", "", false),
-        row(
-            "menu/page_size",
-            "每页候选数",
-            "menu/page_size",
-            "number",
-            "5",
-            "· 继承全局默认",
-            enabled,
-        ),
-        row(
-            "menu/cycle",
-            "循环翻页",
-            "menu/page_down_cycle",
-            "bool",
-            "false",
-            "未设置",
-            enabled,
-        ),
-        row("appearance", "外观与输入", "style", "group", "", "", false),
-        row(
-            "style/theme",
-            "候选窗外观",
-            "style/theme",
-            "enum",
-            "跟随系统",
-            "未设置",
-            enabled,
-        ),
-        row(
-            "squirrel.style/font_face",
-            "候选字体",
-            "style/font_face",
-            "readonly",
-            "未确认",
-            "只读",
-            false,
-        ),
-        row(
-            "schema/name",
-            "方案标识",
-            "schema/schema_id",
-            "readonly",
-            "synthetic",
-            "只读 · 方案元信息",
-            false,
-        ),
-        row(
-            "engine/filters",
-            "规则列表",
-            "sample/rules",
-            "list",
-            "",
-            "控件样本 · 仅保存在当前窗口",
-            enabled,
-        ),
-        row("model", "模型和资源", "grammar", "group", "", "", false),
-        row(
-            "grammar/language",
-            "候选排序使用的语言模型资源",
-            "grammar/language",
-            "readonly",
-            "未检测到",
-            "缺依赖",
-            false,
-        ),
-        row("guided", "规则与依赖", "schema", "group", "", "", false),
-        row(
-            "engine-121",
-            "按键绑定与冲突",
-            "key_binder/bindings",
-            "list",
-            "编辑规则",
-            "方案",
-            enabled && !state.busy,
-        ),
-        row(
-            "guide/opencc",
-            "繁简与区域转换",
-            "engine/filters",
-            "list",
-            "配置转换",
-            "方案",
-            enabled && !state.busy,
-        ),
-        row(
-            "guide/dictionary",
-            "词典加载与用户学习",
-            "translator",
-            "list",
-            "配置词典",
-            "方案",
-            enabled && !state.busy,
-        ),
-        row(
-            "engine-042",
-            "拼写规则",
-            "speller/algebra",
-            "list",
-            "编辑规则",
-            "方案",
-            enabled && !state.busy,
-        ),
-        row(
-            "guide/menu",
-            "候选选择键和标签",
-            "menu",
-            "list",
-            "预览候选位置",
-            "方案",
-            enabled && !state.busy,
-        ),
-        row(
-            "guide/appearance",
-            "候选窗布局与配色",
-            "preset_color_schemes",
-            "list",
-            "编辑候选主题",
-            "平台前端",
-            enabled && !state.busy,
-        ),
-    ];
-    if let Some(example) = rows.iter_mut().find(|row| row.id == "engine/filters") {
-        example.value = format!("{} 条规则", state.list_example.len()).into();
+    let guided = enabled && !state.busy;
+    match state.section {
+        0 => vec![
+            row("menu", "候选菜单", "menu", "group", "", "", false),
+            row(
+                "menu/page_size",
+                "每页候选数",
+                "menu/page_size",
+                "number",
+                "5",
+                "· 继承全局默认",
+                enabled,
+            ),
+            row(
+                "menu/cycle",
+                "循环翻页",
+                "menu/page_down_cycle",
+                "bool",
+                "false",
+                "未设置",
+                enabled,
+            ),
+            row(
+                "guide/menu",
+                "候选选择键和标签",
+                "menu",
+                "list",
+                "预览候选位置",
+                "方案",
+                guided,
+            ),
+        ],
+        1 => {
+            let mut theme = row(
+                "style/theme",
+                "候选窗外观",
+                "style/theme",
+                "enum",
+                "跟随系统",
+                "未设置",
+                enabled,
+            );
+            theme.options = Rc::new(VecModel::from(vec![
+                "跟随系统".into(),
+                "浅色".into(),
+                "深色".into(),
+            ]))
+            .into();
+            vec![
+                row("appearance", "候选窗外观", "style", "group", "", "", false),
+                theme,
+                row(
+                    "squirrel.style/font_face",
+                    "候选字体",
+                    "style/font_face",
+                    "readonly",
+                    "未确认",
+                    "只读",
+                    false,
+                ),
+                row(
+                    "guide/appearance",
+                    "候选窗布局与配色",
+                    "preset_color_schemes",
+                    "list",
+                    "编辑候选主题",
+                    "平台前端",
+                    guided,
+                ),
+            ]
+        }
+        2 => vec![
+            row("input", "拼写与输入", "speller", "group", "", "", false),
+            row(
+                "engine-042",
+                "拼写规则",
+                "speller/algebra",
+                "list",
+                "编辑规则",
+                "方案",
+                guided,
+            ),
+            row(
+                "guide/dictionary",
+                "词典加载与用户学习",
+                "translator",
+                "list",
+                "配置词典",
+                "方案",
+                guided,
+            ),
+            row(
+                "engine/filters",
+                "样本规则列表",
+                "sample/rules",
+                "list",
+                &format!("{} 条规则", state.list_example.len()),
+                "控件样本 · 仅保存在当前窗口",
+                enabled,
+            ),
+        ],
+        3 => vec![
+            row("keys", "按键与切换", "key_binder", "group", "", "", false),
+            row(
+                "engine-121",
+                "按键绑定与冲突",
+                "key_binder/bindings",
+                "list",
+                "编辑规则",
+                "方案",
+                guided,
+            ),
+        ],
+        4 => vec![
+            row(
+                "symbols",
+                "转换与标点",
+                "punctuator",
+                "group",
+                "",
+                "",
+                false,
+            ),
+            row(
+                "guide/opencc",
+                "繁简与区域转换",
+                "engine/filters",
+                "list",
+                "配置转换",
+                "方案",
+                guided,
+            ),
+        ],
+        _ => Vec::new(),
     }
-    rows[4].options = Rc::new(VecModel::from(vec![
-        "跟随系统".into(),
-        "浅色".into(),
-        "深色".into(),
-    ]))
-    .into();
-    if state.section > 0 {
-        let groups = match state.section {
-            1 => &["menu", "guided"][..],
-            2 => &["menu", "appearance", "guided"],
-            3 => &["appearance", "guided"],
-            _ => &[],
-        };
-        let mut keep = false;
-        rows.retain(|row| {
-            if row.kind == "group" {
-                keep = groups.contains(&row.id.as_str());
-            }
-            keep
-        });
-    }
-    rows
 }
 
 fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
@@ -967,9 +954,6 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
             row.expanded = !state.collapsed.contains(row.id.as_str());
             row.depth = 0;
             continue;
-        }
-        if row.id == "grammar/language" {
-            row.depth = 2;
         }
         let Some(draft) = state.draft() else {
             continue;
@@ -1613,6 +1597,37 @@ mod tests {
     }
 
     #[test]
+    fn common_sections_have_one_home_for_each_field() {
+        let mut state = Workbench::new(None, true).unwrap();
+        let mut paths = std::collections::BTreeSet::new();
+        for (section, expected) in [
+            (0, &["menu/page_size", "menu/page_down_cycle", "menu"][..]),
+            (
+                1,
+                &["style/theme", "style/font_face", "preset_color_schemes"],
+            ),
+            (2, &["speller/algebra", "translator", "sample/rules"]),
+            (3, &["key_binder/bindings"]),
+            (4, &["engine/filters"]),
+        ] {
+            state.section = section;
+            let rows = common_rows(&state);
+            let actual: Vec<_> = rows
+                .iter()
+                .filter(|row| row.kind != "group")
+                .map(|row| row.path.as_str())
+                .collect();
+            assert_eq!(actual, expected);
+            for path in actual {
+                assert!(paths.insert(path.to_owned()), "{path} 出现在多个常用分类");
+            }
+        }
+        let all = catalog::rows(&state);
+        assert!(all.iter().any(|row| row.path == "grammar/language"));
+        assert!(all.iter().any(|row| row.path == "schema/schema_id"));
+    }
+
+    #[test]
     fn catalog_search_and_common_rows_share_the_same_draft() {
         let mut state = Workbench::new(None, true).unwrap();
         state.edit("menu/page_size", ConfigValue::Integer(7));
@@ -1932,6 +1947,7 @@ mod tests {
         let preview = state.preview();
         state.choose_option("style/theme", 999);
         assert_eq!(state.preview(), preview);
+        state.section = 1;
         let mut common = common_rows(&state);
         update_row_values(&mut common, &state);
         let appearance = common.iter().find(|row| row.id == "style/theme").unwrap();

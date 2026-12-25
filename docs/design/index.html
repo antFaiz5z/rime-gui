@@ -568,7 +568,7 @@ const clone=x=>structuredClone(x), same=(a,b)=>JSON.stringify(a)===JSON.stringif
 const names={mac:['鼠须管','Squirrel','macOS','Cupertino','~/Library/Rime','squirrel.custom.yaml'],win:['小狼毫','Weasel','Windows','Fluent','%APPDATA%\\Rime','weasel.custom.yaml'],fcitx:['Fcitx5-Rime','Fcitx5','Linux','COSMIC','~/.local/share/fcitx5/rime','fcitx5.custom.yaml'],ibus:['IBus-Rime','IBus','Linux','COSMIC','~/.config/ibus/rime','ibus_rime.custom.yaml']};
 const tabs={schemas:['方案','输入方案','layers'],dicts:['词库','词典与词库','book'],plugins:['插件','插件与扩展','puzzle'],common:['常用','常用配置','sliders'],all:['全部','全部配置','tree']};
 const categories={global:['全局与方案切换','transfer'],menu:['候选菜单','list'],keys:['中西文与按键','keyboard'],spelling:['拼写与分段','type'],translator:['词典与翻译','book'],filter:['转换与标点','locale'],schema:['方案与引擎','layers'],frontend:['平台前端','monitor'],plugins:['插件与模型','puzzle'],advanced:['高级与未适配','code']};
-const ui={view:'app',theme:'light',tab:'common',sub:'overview',q:'',dirty:false,custom:false,scope:'',panel:'diff',open:innerWidth>=1120,selected:'menu/page_size',fold:new Set(),back:null,version:0,scenario:'normal',test:true};
+const ui={view:'app',theme:'light',tab:'common',sub:'menu',q:'',dirty:false,custom:false,scope:'',panel:'diff',open:innerWidth>=1120,selected:'menu/page_size',fold:new Set(),back:null,version:0,scenario:'normal',test:true};
 let env, targets={}, composing=false, lastTrigger=null, popupTrigger=null, toastId;
 const isResource=()=>['schemas','dicts','plugins'].includes(ui.tab);
 const mod=()=>env.id==='mac'?'⌘':'Ctrl+';
@@ -2816,9 +2816,9 @@ const examples={
 const commonGroups=[
  ['menu','候选菜单','list',['menu/page_size','menu/page_down_cycle','menu/alternative_select_keys']],
  ['appearance','候选窗外观','monitor',['style/candidate_list_layout','style/layout/type','style/horizontal','style/font_face','style/font_point','style/color_scheme','style/color_scheme_dark','style/alpha','style/inline_preedit','style/preedit_style','conf/rime.conf:PreeditMode','conf/rime.conf:InputState']],
- ['input','拼写与输入','type',['translator/enable_completion','translator/enable_user_dict','speller/algebra','speller/auto_clear','translator/spelling_hints','switches']],
+ ['input','拼写与输入','type',['translator/dictionary','translator/enable_completion','translator/enable_user_dict','speller/algebra','speller/auto_clear','translator/spelling_hints','switches']],
  ['keys','按键与切换','keyboard',['ascii_composer/switch_key','ascii_composer/good_old_caps_lock','switcher/hotkeys','switcher/save_options','switcher/fix_schema_list_order','key_binder/bindings','app_options']],
- ['symbols','标点与符号','quote',['punctuator/half_shape','punctuator/full_shape','punctuator/digit_separators']]
+ ['symbols','转换与标点','locale',['simplifier/opencc_config','punctuator/half_shape','punctuator/full_shape','punctuator/digit_separators']]
 ];
 const complexKinds=['notices','list','map','object','keys','bindings','apps','rules','components','multiline','switches'];
 function fieldsFor(id){
@@ -2991,14 +2991,14 @@ function scopeLabels(){
 }
 function groups(){
  if(isResource())return Resources.groups(ui.tab).map((g,i)=>({...g,icon:[tabs[ui.tab][2],'download','file'][i]}));
- if(ui.tab==='common')return [{id:'overview',label:'全部常用',icon:'grid'},...commonGroups.map(([id,label,icon])=>({id,label,icon}))];
+ if(ui.tab==='common')return commonGroups.map(([id,label,icon])=>({id,label,icon}));
  const list=Object.entries(categories).map(([id,[label,icon]])=>({id,label,icon}));
 
  return [{id:'overview',label:'全部分类',icon:'grid'},...list.filter(g=>subFields(g.id).length)];
 }
 function subFields(id){
  const all=[...env.fields.values()];
- if(ui.tab==='common')return commonGroups.filter(([g])=>id==='overview'||g===id).flatMap(g=>g[3].map(field).filter(Boolean));
+ if(ui.tab==='common')return commonGroups.filter(([g])=>g===id).flatMap(g=>g[3].map(field).filter(Boolean));
  return all.filter(f=>(id==='overview'||f.group===id)&&inScope(f));
 }
 function theme(){
@@ -3086,7 +3086,7 @@ function rowHTML(f){
 }
 function sections(){
  const matches=f=>(!ui.dirty||hasDraft(f.key)||env.errors[address(f.key)])&&(!ui.custom||localValue(f.key)!==undefined)&&inScope(f)&&(!ui.q||[f.key,f.label,f.desc,f.category,f.path,...(valueGuides[f.id]||[]).flat()].join(' ').toLowerCase().includes(ui.q.trim().toLowerCase()));
- if(ui.tab==='common')return commonGroups.filter(([id])=>ui.q||ui.sub==='overview'||ui.sub===id).map(([id,label,i,ks])=>[id,label,i,ks.map(field).filter(Boolean).filter(matches)]);
+ if(ui.tab==='common')return commonGroups.filter(([id])=>ui.q||ui.dirty||ui.sub===id).map(([id,label,i,ks])=>[id,label,i,ks.map(field).filter(Boolean).filter(matches)]);
  const rows=subFields(ui.q||ui.dirty?'overview':ui.sub);
  const map=new Map();
  for(const f of rows.filter(matches)){

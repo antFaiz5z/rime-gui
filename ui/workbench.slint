@@ -301,7 +301,7 @@ export component WorkbenchWindow inherits Window {
     property <[string]> sections: root.selected-page == 0 ? ["已启用", "已安装", "配方目录"]
         : root.selected-page == 1 ? ["方案词典", "自定义短语", "个人学习词库"]
         : root.selected-page == 2 ? ["原生模块", "脚本与资源"]
-        : root.selected-page == 3 ? ["常用设置", "候选菜单", "中西文与按键", "外观"]
+        : root.selected-page == 3 ? ["候选菜单", "候选窗外观", "拼写与输入", "按键与切换", "转换与标点"]
         : ["全部分类", "候选菜单", "中西文与按键", "外观", "组件与规则"];
     property <string> page-title: root.names[root.selected-page];
 
@@ -314,6 +314,10 @@ export component WorkbenchWindow inherits Window {
         }
         if (root.selected-page == 2) {
             return [@image-url("icons/puzzle.svg"), @image-url("icons/code.svg")][index];
+        }
+        if (root.selected-page == 3) {
+            return [@image-url("icons/list.svg"), @image-url("icons/monitor.svg"), @image-url("icons/type.svg"),
+                @image-url("icons/keyboard.svg"), @image-url("icons/locale.svg")][index];
         }
         return [@image-url("icons/grid.svg"), @image-url("icons/list.svg"), @image-url("icons/keyboard.svg"),
             @image-url("icons/monitor.svg"), @image-url("icons/tree.svg")][index];
@@ -732,7 +736,7 @@ export component WorkbenchWindow inherits Window {
                             selected(index) => { root.filter-scope(index); }
                         }
                         if root.sample-mode && root.selected-page == 3 && !root.search-active : Text {
-                            text: "当前方案";
+                            text: root.active-section == 1 ? "平台前端与方案" : "当前方案";
                             color: Theme.muted; font-size: 12px; vertical-alignment: center;
                         }
                     }
