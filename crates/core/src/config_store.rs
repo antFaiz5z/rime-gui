@@ -62,7 +62,7 @@ pub struct Snapshot {
     pub kind: String,
     pub files: BTreeMap<String, Option<Vec<u8>>>,
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotVersion {
     pub id: String,
     pub kind: String,

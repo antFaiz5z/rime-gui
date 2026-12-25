@@ -19,6 +19,7 @@ pub struct SelectedInstallation {
     target: ConfigTarget,
     registration: PathBuf,
     executable: PathBuf,
+    discovered: Option<Target>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,7 +81,12 @@ impl SelectedInstallation {
         {
             return Err("配置目标与选中的安装实例不一致".into());
         }
-        if !installation.runtime_confirmed {
+        let running = if target.frontend == Frontend::Squirrel {
+            crate::deployment_observation::squirrel_running(installation)?
+        } else {
+            installation.runtime_confirmed
+        };
+        if !running {
             return Err("尚未核实选中安装实例与运行前端相符".into());
         }
         let executable = match target.frontend {
@@ -91,7 +97,9 @@ impl SelectedInstallation {
                 .ok_or("没有找到所选实例的部署器")?,
             _ => return Err(guidance(target.frontend).into()),
         };
-        Self::new(target, &installation.installation, executable)
+        let mut selected = Self::new(target, &installation.installation, executable)?;
+        selected.discovered = Some(installation.clone());
+        Ok(selected)
     }
 
     /// registration 来自目标发现层确认的安装位置，不能以用户目录代替安装实例。
@@ -106,6 +114,7 @@ impl SelectedInstallation {
             target,
             registration: fs::canonicalize(registration).map_err(|_| "无法核对安装实例")?,
             executable: fs::canonicalize(executable).map_err(|_| "无法核对部署工具")?,
+            discovered: None,
         };
         installation.validate()?;
         Ok(installation)
@@ -135,6 +144,32 @@ impl SelectedInstallation {
             return Err("部署工具与所选安装实例不一致".into());
         }
         Ok(())
+    }
+
+    fn still_bound(&self) -> bool {
+        let Some(discovered) = &self.discovered else {
+            return true;
+        };
+        match discovered.frontend {
+            Frontend::Squirrel => {
+                crate::deployment_observation::squirrel_running(discovered) == Ok(true)
+            }
+            Frontend::Weasel if cfg!(target_os = "windows") => {
+                use rime_plum::frontend::{
+                    前端選擇, 前端類型, 查詢小狼毫程序目錄, 解析前端
+                };
+                查詢小狼毫程序目錄()
+                    .and_then(|root| root.canonicalize().ok())
+                    .as_deref()
+                    == Some(&self.registration)
+                    && 解析前端(前端選擇::指定(前端類型::小狼毫))
+                        .ok()
+                        .and_then(|frontend| frontend.用戶目錄.canonicalize().ok())
+                        .as_deref()
+                        == Some(self.target.directory())
+            }
+            _ => false,
+        }
     }
 }
 
@@ -218,6 +253,10 @@ impl NativeDeployment {
         self.outcome
     }
 
+    pub fn request_target(&mut self, target: &ConfigTarget) -> DeploymentResult {
+        self.request_with(target, &mut ProcessRunner)
+    }
+
     fn request_with(
         &mut self,
         target: &ConfigTarget,
@@ -225,7 +264,7 @@ impl NativeDeployment {
     ) -> DeploymentResult {
         let outcome = if target != &self.installation.target {
             RequestOutcome::TargetChanged
-        } else if self.installation.validate().is_err() {
+        } else if self.installation.validate().is_err() || !self.installation.still_bound() {
             RequestOutcome::Unavailable
         } else {
             match runner.run(&self.installation, self.timeout) {
