@@ -11,7 +11,7 @@
 | Fcitx5-Rime、IBus-Rime | Ubuntu 24.04 amd64 容器已验证官方索引、依赖预览、真实安装、dpkg 文件归属和精确卸载。 | 图形会话的系统授权、输入法启用、Wayland/X11 和 COSMIC 输入。 |
 | 原生界面 | 管理安装、启动准备、组件版本和设置页签已接入 Slint。 | 三平台桌面焦点、缩放、输入源和完整生命周期。 |
 
-本机系统 Installer.app、`open` 与 `pkgutil` 可用，未发现可运行的 Windows/Linux 虚拟机或本机容器运行时。Debian VPS 提供 Docker，可用于 Linux 包事务补测。仓库的 GitHub Actions 提供三平台构建，构建记录与对应提交关联，原生输入及生命周期仍需在实际桌面会话中验收。
+本机系统 Installer.app、`open` 与 `pkgutil` 可用，未发现可运行的 Windows/Linux 虚拟机或本机容器运行时。Debian VPS 提供 Docker，可用于 Linux 包事务补测。GitHub Actions 在 `a71b501` 上通过三平台锁定构建和 Ubuntu 无界面检查。原生输入及生命周期仍需在实际桌面会话中验收。 [CI 记录](m0.md#github-actions-构建复核)
 
 官方固定渠道为鼠须管 1.1.2、小狼毫 0.17.4。小狼毫安装包为 `weasel-0.17.4.0-installer.exe`，SHA-256 为 `cf509534a8f5f8af9c98ed7cbb8f135439f145a8cbe7e50ede42bb5b5ab45c29`。系统登记或程序版本符合预期后，还需证明本次操作相对基线的变化；同版本既有实例和缺少完成事件的重装保持待确认。 [鼠须管发布](https://github.com/rime/squirrel/releases/tag/1.1.2) · [小狼毫发布](https://github.com/rime/weasel/releases/tag/0.17.4)
 
@@ -51,7 +51,7 @@
 
 ## M6 入口与 R01 移交
 
-M6 design 要求 M5 验收通过。M5 的 4.4 要求四前端真实环境、三平台原生输入和权限恢复证据齐备；F5 的 5.3 要求必需矩阵完成后记录阶段通过。当前缺少 Windows/Linux 原生测试环境和完整生命周期证据，M5/F5 保持未通过。M6 可接收这份缺口清单用于发行准备，候选包放行仍由对应验收条件决定。 [M5 任务](../../openspec/changes/m5-integrate-frontends/tasks.md) · [F5 任务](../../openspec/changes/manage-frontend-installations/tasks.md) · [M6 设计](../../openspec/changes/m6-prepare-release/design.md)
+M6 1.1 已接收现有证据和未验证项，形成 R01/R02 入口矩阵。M5 的 4.4 要求四前端真实环境、三平台原生输入和权限恢复证据齐备，F5 的 5.3 要求必需矩阵完成后记录阶段通过。当前 M5/F5 的原生生命周期证据仍有缺口，候选包实施和放行按相应验收条件推进。 [M5 任务](../../openspec/changes/m5-integrate-frontends/tasks.md) · [F5 任务](../../openspec/changes/manage-frontend-installations/tasks.md) · [M6 入口矩阵](m6.md)
 
 R01 每行移交系统版本、架构、前端及引擎版本、方案和模块、安装渠道、原生输入、权限、恢复及证据位置。macOS 27.2.1 arm64 和鼠须管 1.1.2 是本机已观察组合；最低 macOS、Windows、Linux 发行版和会话版本仍需各自测试。跨平台编译、合成登记及下载包验证可作为对应检查的证据，最低系统支持声明由原生生命周期结果确定。
 

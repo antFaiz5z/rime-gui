@@ -6,7 +6,7 @@
 
 | 阶段 | 实施清单 | 通过条件摘要 | 验收状态 |
 | --- | --- | --- | --- |
-| [M0 工程初始化](../openspec/changes/m0-bootstrap-workspace/proposal.md) | [工程与 CI](../openspec/changes/m0-bootstrap-workspace/tasks.md) | 三平台构建，真实桌面可在无 Rime 环境启动、报错及退出，配置目录不变 | [macOS 已验证，Windows/Linux 等待 GitHub CI](validation/m0.md) |
+| [M0 工程初始化](../openspec/changes/m0-bootstrap-workspace/proposal.md) | [工程与 CI](../openspec/changes/m0-bootstrap-workspace/tasks.md) | 三平台构建，真实桌面无目标启动、按预期报错及退出，配置目录不变 | [11/11 · 三平台锁定构建及 macOS Release 启动通过](validation/m0.md) |
 | [M1 配置核心](../openspec/changes/m1-build-config-core/proposal.md) | [读写与恢复](../openspec/changes/m1-build-config-core/tasks.md) | 隔离目录候选数 5→7→5，最小补丁、真实引擎对照编译、并发冲突与中断恢复均通过 | [配置核心已验收](validation/m1.md) |
 | [M2 桌面工作台](../openspec/changes/m2-build-desktop-shell/proposal.md) | [窗口与组件](../openspec/changes/m2-build-desktop-shell/tasks.md) | 五项导航、共用控件、日夜主题、部署状态和至少一个真实桌面的中文组合输入通过 | [macOS 阶段已验收](validation/m2.md) |
 | [M3 配置功能](../openspec/changes/m3-implement-settings/proposal.md) | [配置与交互](../openspec/changes/m3-implement-settings/tasks.md) | 目录、作用域、复杂编辑器、自动部署、关于、备份与恢复联验，使用可控部署结果 | [隔离阶段已验收](validation/m3.md) |
@@ -14,11 +14,11 @@
 | [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | [鼠须管配置包和 Linux 部署入口接入，运行态待联验](validation/m5.md) |
 | [F1–F5 前端安装与启动页](../openspec/changes/manage-frontend-installations/proposal.md) | [按阶段实施](../openspec/changes/manage-frontend-installations/tasks.md) | 当前系统前端安装与保留资料的卸载；从无安装到可部署、可输入的分步骤证据 | F1 渠道与计划完成；交接、卸载复检及启动页已接入，真实生命周期见 [验收记录](validation/frontend-installation.md) |
 | [S1–S5 多端同步](../openspec/changes/add-multi-device-sync/proposal.md) | [按阶段实施](../openspec/changes/add-multi-device-sync/tasks.md) | 左下角独立「同步」入口。先验证本地合并、限定范围覆盖和恢复，再验证同步文件夹、WebDAV 与学习词库 | [业务规则与验收范围](multi-device-sync.md)已整理，待实施 |
-| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A22 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | [入口证据已核对](validation/frontend-installation.md#m6-入口与-r01-移交)，待 M5/F5 原生验收 |
+| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A22 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | [已启动 · R01/R02 入口矩阵完成](validation/m6.md)，候选包实施和验收待 M5/F5 证据 |
 
-各阶段按前置交付推进。M0 的 macOS 实测和本地检查足以启动 M1。Windows 与 Linux 原生构建保留为 M0 待验收项，推送 GitHub 后用 CI 对应矩阵补齐。出现阻塞时，保留失败记录、修复后重测，未取得必需证据的阶段保持待验证或阻塞。M1–M4 可用合成目录和受控前端验证接口，M1 的引擎试编译及 M2 的原生输入检查须真实运行。四前端部署结果分别在 M5 验收。
+各阶段按前置交付推进。M0 的 macOS 实测先交接 M1，三平台构建随后由 GitHub Actions 补齐。出现阻塞时，保留失败记录、修复后重测，未取得必需证据的阶段保持待验证或阻塞。M1–M4 可用合成目录和受控前端验证接口，M1 的引擎试编译及 M2 的原生输入检查须真实运行。四前端部署结果分别在 M5 验收。
 
-- [ ] **B01 · M0** 推送后查看 GitHub Actions 的 Windows 和 Linux 原生构建记录，确认使用同一提交和锁文件，记录运行链接并核销 M0 的 3.1 与 4.2。
+- [x] **B01 · M0** Windows、Linux 和 macOS 的原生构建使用同一提交和锁文件，已核销 M0 的 3.1 与 4.2。 [构建证据](validation/m0.md#github-actions-构建复核)
 
 ## 前端安装与启动页实施顺序
 

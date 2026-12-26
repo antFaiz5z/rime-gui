@@ -14,11 +14,13 @@
 
 ## 3. 自动检查
 
-- [ ] 3.1 添加 Windows、macOS、Linux 原生构建检查，以各平台构建记录及锁文件无漂移为准，保留每个平台需要的原生依赖说明。
+- [x] 3.1 添加 Windows、macOS、Linux 原生构建检查，以各平台构建记录及锁文件无漂移为准，保留每个平台需要的原生依赖说明。
 - [x] 3.2 配置格式、Clippy、单元测试及文档一致性检查。用隔离失败样例确认错误使检查失败，恢复后在干净检出重跑。
 
 ## 4. 阶段验证
 
 - [x] 4.1 运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --locked` 和 `python3 docs/validation/check-docs.py`，确认全部通过。
-- [ ] 4.2 核对三平台构建结果，至少在一个真实桌面完成 release 启动、无目标、错误反馈、退出和重启，记录 A10/R03 的初始体积、启动与空闲占用及测量条件。
-- [x] 4.3 在 `docs/validation/m0.md` 记录工具链、版本、命令、预期与实际结果、失败重测及未测平台操作。macOS 本地检查已交接 M1。三平台构建证据仍在 3.1、4.2 验收，原生交互矩阵由 M2/M5 补齐。
+- [x] 4.2 核对三平台构建结果，至少在一个真实桌面完成 release 启动、无目标、错误反馈、退出和重启，记录 A10/R03 的初始体积、启动与空闲占用及测量条件。
+- [x] 4.3 在 `docs/validation/m0.md` 记录工具链、版本、命令、预期与实际结果、失败重测及未测平台操作。macOS 本地检查已交接 M1。原生交互矩阵由 M2/M5 补齐。
+
+> 三平台对同一提交 `a71b501` 通过锁定构建和锁文件复核。4.2 的真实桌面证据和性能基线取自 M0 的 macOS Release 实测。 [验收记录](../../../docs/validation/m0.md) · [GitHub Actions](https://github.com/antFaiz5z/rime-gui/actions/runs/51893978870)
