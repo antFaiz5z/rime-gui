@@ -1,8 +1,8 @@
 # 松烟墨 开发待办与阶段验收
 
-这里跟踪仍需解决的产品问题和发行决策。每个阶段的 OpenSpec 提案说明交付范围，任务清单负责记录实施进度。验收依据见[产品定义 A01–A20](product-definition.md#10-验收基线)和[平台适配](platform-adapters.md)。
+这里跟踪仍需解决的产品问题和发行决策。每个阶段的 OpenSpec 提案说明交付范围，任务清单负责记录实施进度。验收依据见[产品定义 A01–A22](product-definition.md#10-验收基线)和[平台适配](platform-adapters.md)。
 
-## M0–M6 开发顺序
+## 开发顺序
 
 | 阶段 | 实施清单 | 通过条件摘要 | 验收状态 |
 | --- | --- | --- | --- |
@@ -12,11 +12,35 @@
 | [M3 配置功能](../openspec/changes/m3-implement-settings/proposal.md) | [配置与交互](../openspec/changes/m3-implement-settings/tasks.md) | 目录、作用域、复杂编辑器、自动部署、关于、备份与恢复联验，使用可控部署结果 | [隔离阶段已验收](validation/m3.md) |
 | [M4 资源管理](../openspec/changes/archive/2026-12-25-m4-manage-resources/proposal.md) | [方案、词库与扩展](../openspec/changes/archive/2026-12-25-m4-manage-resources/tasks.md) | 安装、启用、词库交换和移除可复现，失败可恢复，保护共享和手改文件 | [14/14 · 隔离验收通过，真实前端联验交 M5](validation/m4.md) |
 | [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | [鼠须管配置包和 Linux 部署入口接入，运行态待联验](validation/m5.md) |
-| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A20 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | 待实施 |
+| [F1–F5 前端安装与启动页](../openspec/changes/manage-frontend-installations/proposal.md) | [按阶段实施](../openspec/changes/manage-frontend-installations/tasks.md) | 当前系统前端安装与保留资料的卸载；从无安装到可部署、可输入的分步骤证据 | F1 渠道与计划完成；交接、卸载复检及启动页已接入，真实生命周期见 [验收记录](validation/frontend-installation.md) |
+| [S1–S5 多端同步](../openspec/changes/add-multi-device-sync/proposal.md) | [按阶段实施](../openspec/changes/add-multi-device-sync/tasks.md) | 左下角独立「同步」入口。先验证本地合并、限定范围覆盖和恢复，再验证同步文件夹、WebDAV 与学习词库 | [业务规则与验收范围](multi-device-sync.md)已整理，待实施 |
+| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A22 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | [入口证据已核对](validation/frontend-installation.md#m6-入口与-r01-移交)，待 M5/F5 原生验收 |
 
 各阶段按前置交付推进。M0 的 macOS 实测和本地检查足以启动 M1。Windows 与 Linux 原生构建保留为 M0 待验收项，推送 GitHub 后用 CI 对应矩阵补齐。出现阻塞时，保留失败记录、修复后重测，未取得必需证据的阶段保持待验证或阻塞。M1–M4 可用合成目录和受控前端验证接口，M1 的引擎试编译及 M2 的原生输入检查须真实运行。四前端部署结果分别在 M5 验收。
 
 - [ ] **B01 · M0** 推送后查看 GitHub Actions 的 Windows 和 Linux 原生构建记录，确认使用同一提交和锁文件，记录运行链接并核销 M0 的 3.1 与 4.2。
+
+## 前端安装与启动页实施顺序
+
+F1 的隔离测试可与 M5 实机验证并行。三平台真实交接、部署与输入确认使用各自的 M5 证据。发行包里的前端渠道以 F5 验收清单为准。详细任务和逐阶段核对条件见 [OpenSpec](../openspec/changes/manage-frontend-installations/tasks.md)。
+
+| 阶段 | 通过条件 |
+| --- | --- |
+| F1 · 探测与计划 | 空环境可进入管理安装，能按实例识别来源、权限和可执行动作，未知来源引导手动操作。 |
+| F2 · 安装 | 各渠道可交接安装，重新检测后才显示已安装，覆盖拒绝授权、取消、待注销或重启。 |
+| F3 · 卸载 | 可核对影响范围，保留用户数据和共享资源，失败后有恢复路径。 |
+| F4 · 启动页 | 首次弹窗只展示一次。即使已关闭且必备项未齐，冷启动仍进入工作台，可从固定 Tab 复检、接着完成缺项。系统输入源与部署试打可跳过。 |
+| F5 · 实机联验 | 候选渠道从干净账号走到可试打，再卸载与复检，分别记录安装、输入源、部署和数据保留证据。 |
+
+## 多端同步实施顺序
+
+S1 使用 M1–M4 已验收的配置事务与隔离样本，可与 M5 的实机矩阵并行。真实前端写入、学习词库和部署联验依赖各自的 M5 证据。含同步功能的候选包在完成 S5 后进入 M6 同步相关验收。
+
+- [ ] **S1 · 本地同步闭环** 接入左下角独立「同步」窗口及词库直达入口，验证原有备份回滚和关闭焦点。两个隔离用户目录共用普通同步文件夹，完成预览、三方合并、按范围覆盖、发布版本、初始备份及恢复。覆盖外部修改、缺少共同基线、重复处理、显式删除与中断重试。
+- [ ] **S2 · 系统同步文件夹** 支持用户选择普通文件夹及 iCloud Drive 文件夹，在 macOS 和受支持的 Windows 客户端验证占位、离线、增量到达、冲突副本与目录授权。Linux 核对普通同步目录。
+- [ ] **S3 · HTTPS WebDAV** 同一入口覆盖远程服务器和局域网 NAS。验证认证、条件创建与冲突、断线恢复、证书处理、远端半成品及连接切换。
+- [ ] **S4 · 学习词库** 独立授权，使用兼容引擎合并快照。验证词典身份、库占用、备份可读性、删除记录和重复快照。
+- [ ] **S5 · 三端联验** 分别验证本地应用与真实部署结果，记录实际支持的前端及存储渠道。回归原有备份页、草稿保护、授权撤销、切换目标以及版本恢复。将同步验收记录写入 `docs/validation/multi-device-sync.md`。
 
 ## 配置项完整性
 
@@ -48,12 +72,12 @@
 - [ ] **R04 · M6** 选择各平台安装包形式，验证干净环境安装、升级失败恢复、卸载和用户数据保留。
 - [ ] **R05 · M6** 决定品牌名称、标识和图标的交付范围，核对素材来源及许可。
 - [ ] **R06 · M6** 决定软件更新的交付方式和范围，明确手动升级与失败恢复路径。
-- [ ] **R07 · M6** 决定帮助中心范围和入口，核实已有关于页、快捷键、安装及故障说明可用。
+- [ ] **R07 · M6** 决定帮助中心范围和入口，核实已有组件版本页、快捷键、安装及故障说明可用。
 
 ## 如何记录验收
 
 1. 开始阶段时核对前一阶段的报告。完成一项实施任务后，按对应 `tasks.md` 中的验证条件勾选。跨阶段 TODO 在最后一次必需验证通过后再勾选。
-2. 每阶段执行末组“阶段验证”，在 `docs/validation/m0.md` 至 `docs/validation/m6.md` 的对应文件记录结果。准备报告前先移除账号、本机路径、真实输入、私有词库、凭据和签名材料。
+2. 每阶段执行末组“阶段验证”，在 `docs/validation/m0.md` 至 `docs/validation/m6.md` 和同步专项对应的记录中记录结果。准备报告前先移除账号、本机路径、真实输入、私有词库、凭据和签名材料。
 3. 报告至少包含构建修订、系统与架构、前端与引擎版本、样本、命令或复现步骤、预期和实际结果、失败重测、未测项、关联编号及结论。标明模拟、隔离引擎和实机的证据来源。
 4. 同步验收状态及受影响的文档，运行 `python3 docs/validation/check-docs.py --write` 和 `python3 docs/validation/check-docs.py`。归档时同步本页的提案和任务链接。
 5. `openspec validate --all --strict` 检查规划文件。只有实际执行并通过必测用例后，才能把阶段标为通过。M6 验收完成后仍需单独确认公开发布。

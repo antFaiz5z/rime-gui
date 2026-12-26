@@ -15,12 +15,14 @@ mod bindings;
 mod catalog;
 mod extensions;
 mod guided;
+mod installations;
 mod learning;
 mod live;
 mod phrases;
 mod platform_deployment;
 mod recovery;
 mod resources;
+mod startup;
 mod targets;
 
 use rime_gui_core::{
@@ -58,6 +60,7 @@ pub struct Workbench {
     selected_dictionary: Option<String>,
     extension_review: Option<extensions::Review>,
     targets: targets::Picker,
+    installations: installations::State,
     live: live::Live,
     platform_deployment: platform_deployment::State,
     resource_cancel: Option<Arc<AtomicBool>>,
@@ -167,6 +170,7 @@ impl Workbench {
             selected_dictionary: None,
             extension_review: None,
             targets: targets::Picker::default(),
+            installations: installations::State::default(),
             live: live::Live::default(),
             platform_deployment: platform_deployment::State::default(),
             resource_cancel: None,
@@ -318,6 +322,9 @@ impl Workbench {
         changes: impl IntoIterator<Item = (Scope, Field, PatchEdit)>,
     ) -> Result<(), String> {
         use rime_gui_core::config::ValueSource;
+        if self.removal_in_progress() {
+            return Err("当前实例正在等待卸载复检，请先完成或取消核验。".into());
+        }
         let Some(draft) = self.draft_for_edit() else {
             return Err(if self.sample.is_some() {
                 "请先恢复配置事务"
@@ -351,6 +358,12 @@ impl Workbench {
             self.changed_draft();
         }
         Ok(())
+    }
+
+    fn removal_in_progress(&self) -> bool {
+        self.targets
+            .selected()
+            .is_some_and(|target| self.installations.locks_target(target))
     }
 
     fn transfer_history(&mut self, redo: bool) {
@@ -685,6 +698,7 @@ fn row(
     }
 }
 fn render(window: &WorkbenchWindow, state: &Workbench) {
+    startup::render(window, state);
     window.set_selected_page(state.page);
     window.set_active_section(state.section);
     window.set_target_title(state.target_title().into());
@@ -742,6 +756,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     resources::render(window, state);
     extensions::render(window, state);
     targets::render(window, state);
+    installations::render(window, state);
     learning::render(window, state);
     let can_apply = state.sample.as_ref().is_some_and(|sample| {
         sample.draft.plan.is_some()
@@ -761,6 +776,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     window.set_deploy_enabled(
         can_apply
             || !state.targets.loading
+                && !state.removal_in_progress()
                 && (state.live.can_deploy()
                     || platform_deploy && !state.platform_deployment.busy()),
     );
@@ -787,7 +803,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             state.section,
             state.scope_filter,
             &state.query,
-            !state.targets.loading,
+            !state.targets.loading && !state.removal_in_progress(),
         )
     } else if all {
         catalog::rows(state)
@@ -809,9 +825,10 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
 }
 
 fn render_about(window: &WorkbenchWindow, state: &Workbench) {
+    window.set_about_read_time(state.targets.version_read_at().into());
     let plan = state.draft().and_then(|draft| draft.plan.as_ref());
     let target = plan.map(ChangePlan::target);
-    let discovered = state.targets.selected();
+    let discovered = state.targets.version_target();
     let frontend = target
         .map(|target| target.frontend)
         .or_else(|| discovered.map(|target| target.frontend));
@@ -834,16 +851,28 @@ fn render_about(window: &WorkbenchWindow, state: &Workbench) {
     let mut components = about::components(frontend);
     extensions::fill_about(state, &mut components);
     if let Some(target) = discovered {
-        targets::fill_about(target, state.targets.evidence(), &mut components);
+        targets::fill_about(target, state.targets.version_evidence(), &mut components);
     }
     window.set_about_version_summary(about::version_summary(&components).into());
+    components.sort_by_key(about::component_group);
+    let mut previous_group = None;
     let rows = components
         .into_iter()
-        .map(|row| AboutComponentData {
-            name: row.name.into(),
-            version: row.version.into(),
-            evidence: row.evidence.into(),
-            project: row.project,
+        .map(|row| {
+            let group = about::component_group(&row);
+            let heading = if previous_group == Some(group) {
+                ""
+            } else {
+                ["前端与引擎", "原生插件", "配方与工具", "脚本与模型"][group]
+            };
+            previous_group = Some(group);
+            AboutComponentData {
+                group: heading.into(),
+                name: row.name.into(),
+                version: row.version.into(),
+                evidence: row.evidence.into(),
+                project: row.project,
+            }
         })
         .collect::<Vec<_>>();
     window.set_about_components(Rc::new(VecModel::from(rows)).into());
@@ -1177,6 +1206,9 @@ fn update_row_values(rows: &mut [SettingRowData], state: &Workbench) {
 }
 
 pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
+    if !state.borrow().sample_mode() && startup::first_prompt() {
+        window.invoke_show_startup_prompt();
+    }
     window.set_native_title_buttons(cfg!(target_os = "macos"));
     crate::window_chrome::observe_decoration(window);
     window.set_host_style(match env!("RIME_GUI_WORKBENCH_HOST") {
@@ -1193,10 +1225,11 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         move || {
             if shared.borrow().sample_mode() {
                 if let Some(window) = weak.upgrade() {
+                    startup::render(&window, &shared.borrow());
                     render_about(&window, &shared.borrow());
                 }
             } else {
-                targets::refresh(&weak, &shared);
+                targets::refresh_versions(&weak, &shared);
             }
         }
     });
@@ -1231,6 +1264,7 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
     resources::bind(window, state.clone());
     extensions::bind(window, state.clone());
     targets::bind(window, state.clone());
+    installations::bind(window, state.clone());
     learning::bind(window, state.clone());
     handler!(
         on_search,

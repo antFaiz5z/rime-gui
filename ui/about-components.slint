@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { WorkbenchButton } from "visual-controls.slint";
 
 export struct AboutComponentData {
+    group: string,
     name: string,
     version: string,
     evidence: string,
@@ -11,7 +12,9 @@ export struct AboutComponentData {
 
 export component AboutPanel inherits Rectangle {
     in property <[AboutComponentData]> components;
+    in property <bool> versions-only;
     in property <string> target-label;
+    in property <string> read-time;
     in property <string> tool-shortcuts;
     in property <string> input-shortcuts;
     in property <string> status-text;
@@ -31,10 +34,11 @@ export component AboutPanel inherits Rectangle {
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
-        Text { text: "关于松烟墨"; font-size: 18px; font-weight: 600; color: Theme.text; }
+        Text { text: root.versions-only ? "组件版本" : "关于松烟墨"; font-size: 18px; font-weight: 600; color: Theme.text; }
+        Text { text: root.read-time; color: Theme.muted; font-size: 11px; }
         Text { text: root.target-label; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
         Rectangle {
-            height: 33px; background: Theme.surface-alt;
+            visible: !root.versions-only; height: root.versions-only ? 0px : 33px; background: Theme.surface-alt;
             border-radius: Theme.radius; border-width: 1px; border-color: Theme.border;
             HorizontalLayout {
                 padding: 3px; spacing: 2px;
@@ -60,7 +64,12 @@ export component AboutPanel inherits Rectangle {
                 spacing: 10px;
                 if root.current-tab == 0 : VerticalLayout {
                     spacing: 0px;
-                    for row in root.components : Rectangle {
+                    for row in root.components : VerticalLayout {
+                        if row.group != "" : Text {
+                            text: row.group; color: Theme.text; font-size: 13px; font-weight: 600;
+                            min-height: 30px; vertical-alignment: center;
+                        }
+                        Rectangle {
                         min-height: 49px;
                         Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
                         HorizontalLayout {
@@ -76,6 +85,7 @@ export component AboutPanel inherits Rectangle {
                                 flat: true; label: "项目 ↗";
                                 clicked => { root.project(row.project); }
                             }
+                        }
                         }
                     }
                 }
@@ -100,7 +110,7 @@ export component AboutPanel inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             back := WorkbenchButton {
-                label: "返回设置"; icon: @image-url("icons/left.svg"); show-icon: true; icon-size: 12px;
+                label: root.versions-only ? "返回准备步骤" : "返回设置"; icon: @image-url("icons/left.svg"); show-icon: true; icon-size: 12px;
                 clicked => { root.cancelled(); }
             }
             Rectangle { horizontal-stretch: 1; }

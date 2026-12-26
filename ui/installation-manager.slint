@@ -1,0 +1,101 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { WorkbenchButton } from "visual-controls.slint";
+
+export struct InstallationChoiceData {
+    title: string,
+    subtitle: string,
+    status: string,
+    install-label: string,
+    uninstall-label: string,
+    can-install: bool,
+    can-uninstall: bool,
+}
+
+export component InstallationManager inherits Rectangle {
+    in property <[InstallationChoiceData]> choices;
+    in property <string> status;
+    in property <bool> busy;
+    in property <bool> can-recheck;
+    in property <bool> can-handoff;
+    in property <string> handoff-label;
+    in property <string> guide;
+    in property <string> command;
+    property <bool> guide-failed;
+    callback action(int, string);
+    callback cancelled();
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text { text: "管理前端安装"; color: Theme.text; font-size: 18px; font-weight: 600; }
+        Text { text: root.status + (root.guide-failed ? "\n" + root.guide : ""); color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        if root.command != "" : TextEdit {
+            text: root.command;
+            read-only: true;
+            height: 52px;
+            accessible-label: "包管理命令";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            if root.guide != "" : WorkbenchButton {
+                label: "官方指引";
+                active: !root.busy;
+                clicked => { root.guide-failed = !Platform.open-url(root.guide); }
+            }
+            if root.can-handoff : WorkbenchButton { label: root.handoff-label; active: !root.busy; clicked => { root.action(-1, "handoff"); } }
+            if root.can-recheck : WorkbenchButton { label: "复检"; active: !root.busy; clicked => { root.action(-1, "recheck"); } }
+            if root.can-recheck : WorkbenchButton { label: "取消核验"; active: !root.busy; clicked => { root.action(-1, "cancel"); } }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 8px;
+                for choice[index] in root.choices : Rectangle {
+                    min-height: 96px;
+                    background: Theme.surface-alt;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: choice.title;
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                            }
+                            if choice.can-install : WorkbenchButton {
+                                label: choice.install-label;
+                                active: !root.busy;
+                                clicked => { root.action(index, "install"); }
+                            }
+                            if choice.can-uninstall : WorkbenchButton {
+                                label: choice.uninstall-label;
+                                active: !root.busy;
+                                clicked => { root.action(index, "uninstall"); }
+                            }
+                        }
+                        Text { text: choice.subtitle; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                        Text { text: choice.status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                if root.choices.length == 0 : Text {
+                    text: "当前平台没有可管理的前端记录。";
+                    color: Theme.muted;
+                    font-size: 13px;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            WorkbenchButton { label: "关闭"; clicked => { root.cancelled(); } }
+        }
+    }
+}

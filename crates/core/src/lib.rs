@@ -12,6 +12,7 @@ pub mod fcitx_deploy;
 pub mod frontend_deploy;
 pub mod frontend_discovery;
 pub mod frontend_evidence;
+pub mod frontend_installation;
 pub mod key_conflicts;
 pub mod migration;
 pub mod opencc;

@@ -12,6 +12,15 @@ pub(super) struct Component {
     pub project: i32,
 }
 
+pub(super) fn component_group(component: &Component) -> usize {
+    match component.project {
+        6..=8 => 1,
+        9 | 10 => 2,
+        0 if component.name.contains("脚本") || component.name.contains("模型") => 3,
+        _ => 0,
+    }
+}
+
 pub(super) fn project_url(project: i32) -> Option<&'static str> {
     match project {
         1 => Some("https://github.com/rime/squirrel"),

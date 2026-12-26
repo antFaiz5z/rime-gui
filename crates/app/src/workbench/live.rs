@@ -678,6 +678,7 @@ fn operate(
     let mut session = {
         let mut state = shared.borrow_mut();
         if state.targets.loading
+            || (state.removal_in_progress() && operation_type != Operation::Backup)
             || (state.live.recovery_needed && operation_type != Operation::Resume)
         {
             return;
@@ -798,6 +799,12 @@ pub(super) fn recovery_action(
     }
     let selection = {
         let mut state = shared.borrow_mut();
+        if action == "confirm" && state.removal_in_progress() {
+            state.recovery.status = "当前实例正在等待卸载复检，请先完成或取消核验。".into();
+            drop(state);
+            refresh_and_schedule(window, shared);
+            return;
+        }
         if action == "open" {
             state.recovery.selection = None;
         }

@@ -25,6 +25,16 @@ pub(super) struct Picker {
     pub(super) loading: bool,
     generation: u64,
     evidence: Option<EvidenceReport>,
+    version_request: u64,
+    version_snapshot: Option<VersionSnapshot>,
+}
+
+struct VersionSnapshot {
+    request: u64,
+    generation: u64,
+    original: Target,
+    current: Option<Target>,
+    read_at: String,
 }
 
 impl Picker {
@@ -32,6 +42,53 @@ impl Picker {
         self.entries
             .iter()
             .find(|target| Some(&target.id) == self.selected.as_ref())
+    }
+
+    fn current_snapshot(&self) -> Option<&VersionSnapshot> {
+        self.version_snapshot.as_ref().filter(|snapshot| {
+            self.version_request == snapshot.request
+                && self.generation == snapshot.generation
+                && self
+                    .selected()
+                    .is_some_and(|target| same_instance(target, &snapshot.original))
+        })
+    }
+
+    pub(super) fn version_target(&self) -> Option<&Target> {
+        self.current_snapshot()
+            .map_or_else(|| self.selected(), |snapshot| snapshot.current.as_ref())
+    }
+
+    pub(super) fn version_read_at(&self) -> &str {
+        self.current_snapshot()
+            .map_or("安装版本来自发现快照", |snapshot| {
+                snapshot.read_at.as_str()
+            })
+    }
+
+    pub(super) fn version_evidence(&self) -> Option<&EvidenceReport> {
+        if self.current_snapshot().is_some() {
+            None
+        } else {
+            self.evidence()
+        }
+    }
+
+    fn accept_versions(&mut self, snapshot: VersionSnapshot) -> bool {
+        if snapshot.request != self.version_request
+            || snapshot.generation != self.generation
+            || !self
+                .selected()
+                .is_some_and(|target| same_instance(target, &snapshot.original))
+        {
+            return false;
+        }
+        self.version_snapshot = Some(snapshot);
+        true
+    }
+
+    pub(super) fn entries(&self) -> &[Target] {
+        &self.entries
     }
 
     pub(super) fn has_entries(&self) -> bool {
@@ -130,7 +187,7 @@ pub(super) fn name(frontend: Frontend) -> &'static str {
     }
 }
 
-fn version(target: &Target) -> String {
+pub(super) fn version(target: &Target) -> String {
     if let Some(version) = &target.product_version {
         version.clone()
     } else if let Some(build) = &target.build_version {
@@ -272,6 +329,80 @@ pub(super) fn bind(window: &WorkbenchWindow, shared: Rc<RefCell<Workbench>>) {
     }
 }
 
+fn same_instance(left: &Target, right: &Target) -> bool {
+    left.id == right.id
+        && left.frontend == right.frontend
+        && left.installation == right.installation
+        && left.user_dir == right.user_dir
+}
+
+/// 只更新版本快照，保留编辑会话、草稿、部署和恢复任务。
+pub(super) fn refresh_versions(
+    window: &slint::Weak<WorkbenchWindow>,
+    state: &Rc<RefCell<Workbench>>,
+) {
+    let request = {
+        let mut state = state.borrow_mut();
+        let Some(original) = state.targets.selected().cloned() else {
+            return;
+        };
+        state.targets.version_request = state.targets.version_request.wrapping_add(1);
+        (
+            state.targets.version_request,
+            state.targets.generation,
+            original,
+        )
+    };
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let current = frontend_discovery::discover()
+            .into_iter()
+            .find(|target| same_instance(target, &request.2));
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| {
+                let seconds = elapsed.as_secs() % 86400;
+                format!(
+                    "UTC {:02}:{:02}:{:02}",
+                    seconds / 3600,
+                    seconds % 3600 / 60,
+                    seconds % 60
+                )
+            })
+            .unwrap_or_else(|_| "待确认".into());
+        let _ = sender.send(VersionSnapshot {
+            request: request.0,
+            generation: request.1,
+            original: request.2,
+            current,
+            read_at: format!("读取时间 {timestamp}"),
+        });
+    });
+    poll_versions(receiver, window.clone(), state.clone());
+}
+
+fn poll_versions(
+    receiver: mpsc::Receiver<VersionSnapshot>,
+    window: slint::Weak<WorkbenchWindow>,
+    state: Rc<RefCell<Workbench>>,
+) {
+    slint::Timer::single_shot(Duration::from_millis(30), move || {
+        match receiver.try_recv() {
+            Ok(snapshot) => {
+                let accepted = state.borrow_mut().targets.accept_versions(snapshot);
+                if accepted && let Some(window) = window.upgrade() {
+                    super::render_about(&window, &state.borrow());
+                    super::startup::render(&window, &state.borrow());
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) if window.upgrade().is_some() => {
+                poll_versions(receiver, window, state)
+            }
+            _ => {}
+        }
+    });
+}
+
 pub(super) fn refresh(window: &slint::Weak<WorkbenchWindow>, state: &Rc<RefCell<Workbench>>) {
     let generation = {
         let mut workbench = state.borrow_mut();
@@ -358,6 +489,34 @@ mod tests {
         assert!(picker.selected().is_none());
         assert_eq!(picker.select(1).as_ref(), Some(&user_dir));
         assert_eq!(picker.selected().unwrap().id, "second");
+        let original = picker.selected().unwrap().clone();
+        let mut updated = original.clone();
+        updated.build_version = Some("new-version".into());
+        let snapshot = || VersionSnapshot {
+            request: 0,
+            generation: picker.generation,
+            original: original.clone(),
+            current: Some(updated.clone()),
+            read_at: "fixture".into(),
+        };
+        let observed = snapshot();
+        let late = snapshot();
+        assert!(picker.accept_versions(observed));
+        assert_eq!(
+            picker.version_target().unwrap().build_version.as_deref(),
+            Some("new-version")
+        );
+        assert_eq!(
+            picker.selected().unwrap().build_version.as_deref(),
+            Some("second")
+        );
+        picker.version_request += 1;
+        assert!(!picker.accept_versions(late));
+        assert_eq!(
+            picker.version_target().unwrap().build_version.as_deref(),
+            Some("second")
+        );
+
         picker.apply_scan(0, vec![entry("first")], Some(&user_dir));
         assert_eq!(picker.selected().unwrap().id, "second");
         picker.apply_scan(

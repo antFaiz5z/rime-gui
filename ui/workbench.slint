@@ -13,11 +13,13 @@ import { PhraseExchangePanel } from "phrase-exchange.slint";
 import { DictionaryResourcePanel } from "dictionary-resource.slint";
 import { UserDictionaryPanel } from "user-dictionary.slint";
 import { TargetChoiceData, TargetPicker } from "target-picker.slint";
+import { InstallationChoiceData, InstallationManager } from "installation-manager.slint";
 
 export { SettingRowData }
 export { AboutComponentData }
 export { BindingRowData, BindingFindingData }
 export { TargetChoiceData }
+export { InstallationChoiceData }
 
 export struct ResourceRowData {
     id: string, name: string, summary: string, status: string, action: string,
@@ -177,8 +179,18 @@ export component WorkbenchWindow inherits Window {
     in property <int> target-selected-index: -1;
     in property <bool> target-scanning;
     in property <string> target-scan-status;
+    in property <[InstallationChoiceData]> installation-choices;
+    in property <string> installation-status;
+    in property <bool> installation-busy;
+    in property <bool> installation-can-recheck;
+    in property <bool> installation-can-handoff;
+    in property <string> installation-handoff-label;
+    in property <string> installation-guide;
+    in property <string> installation-command;
     callback target-refresh();
     callback target-select(int) -> bool;
+    callback manage-installations();
+    callback installation-action(int, string);
     in property <bool> has-selection;
     in property <bool> can-retry;
     in property <bool> live-recovery-required;
@@ -233,6 +245,7 @@ export component WorkbenchWindow inherits Window {
     in property <bool> window-active;
     out property <bool> automatic-input-idle: root.window-active && root.modal-kind == 0
         && !field-search.composing && !test-input.composing && !root.field-editing;
+    in property <string> about-read-time;
     in property <[AboutComponentData]> about-components;
     in property <string> about-input-shortcuts;
     in property <string> about-tool-shortcuts;
@@ -335,6 +348,47 @@ export component WorkbenchWindow inherits Window {
     callback inspect-field(string);
 
     in-out property <bool> drawer-requested: false;
+    in property <string> startup-installation;
+    in property <string> startup-directory;
+    in property <string> startup-preparation;
+    in property <string> startup-input-guide;
+    in property <string> startup-target-key;
+    property <string> startup-input-confirmation;
+    property <string> startup-input-target;
+    changed test-text => {
+        root.startup-input-target = root.startup-target-key;
+        root.startup-input-confirmation = "";
+    }
+    changed startup-target-key => {
+        root.startup-input-target = "";
+        root.startup-input-confirmation = "";
+    }
+    in-out property <bool> startup-open;
+    property <int> startup-tab;
+    property <int> settings-tab;
+    out property <int> settings-tab-index: root.settings-tab;
+    out property <bool> startup-versions-visible: root.startup-open && root.startup-tab == 1;
+    public function select-settings-tab(index: int) {
+        if index == 0 || index == 1 { root.settings-tab = index; }
+    }
+    public function choose-theme-draft(index: int) {
+        if index >= 0 && index <= 2 { root.theme-draft = index; }
+    }
+    public function save-preferences() {
+        if root.modal-kind == 3 && root.settings-tab == 0 {
+            root.theme-preference = root.theme-draft;
+            root.auto-set(root.auto-draft);
+            root.close-modal();
+        }
+    }
+    public function show-startup-versions() {
+        root.close-modal();
+        root.startup-open = true;
+        root.startup-tab = 1;
+        root.about-refresh();
+    }
+
+    public function show-startup-prompt() { root.modal-kind = 19; }
     property <int> modal-kind;
     property <int> theme-draft;
     property <bool> auto-draft;
@@ -374,6 +428,7 @@ export component WorkbenchWindow inherits Window {
     }
 
     function activate-page(index: int) {
+        root.startup-open = false;
         root.navigate(index);
     }
 
@@ -410,6 +465,8 @@ export component WorkbenchWindow inherits Window {
             field-search.focus();
         }
         if (closed == 17) { target-focus.focus(); }
+        if (closed == 18) { target-focus.focus(); }
+        if (closed == 19) { startup-entry.focus(); }
     }
 
     public function open-structured(id: string) -> bool {
@@ -717,11 +774,17 @@ export component WorkbenchWindow inherits Window {
                     padding-top: root.short-rail ? 5px : 8px;
                     padding-bottom: root.short-rail ? 5px : 8px;
                     spacing: root.short-rail ? 2px : 4px;
+                    startup-entry := NavEntry {
+                        label: "启动"; icon: @image-url("icons/info.svg");
+                        active: root.modal-kind == 0; compact: root.short-rail;
+                        selected: root.startup-open;
+                        clicked => { root.startup-open = true; root.startup-tab = 0; root.about-refresh(); }
+                    }
                     for name[idx] in ["方案", "词库", "插件"]: NavEntry {
                         label: name;
                         active: root.modal-kind == 0; compact: root.short-rail;
                         icon: [@image-url("icons/layers.svg"), @image-url("icons/book.svg"), @image-url("icons/puzzle.svg")][idx];
-                        selected: root.selected-page == idx;
+                        selected: !root.startup-open && root.selected-page == idx;
                         clicked => { root.activate-page(idx); }
                     }
                     Rectangle {
@@ -732,7 +795,7 @@ export component WorkbenchWindow inherits Window {
                         label: name;
                         active: root.modal-kind == 0; compact: root.short-rail;
                         icon: idx == 0 ? @image-url("icons/sliders.svg") : @image-url("icons/tree.svg");
-                        selected: root.selected-page == idx + 3;
+                        selected: !root.startup-open && root.selected-page == idx + 3;
                         clicked => { root.activate-page(idx + 3); }
                     }
                     Rectangle { vertical-stretch: 1; }
@@ -754,7 +817,7 @@ export component WorkbenchWindow inherits Window {
                         label: "设置"; icon: @image-url("icons/gear.svg");
                         active: root.modal-kind == 0; compact: root.short-rail; utility: true;
                         clicked => {
-                            root.theme-draft = root.theme-preference;
+                            root.settings-tab = 0; root.theme-draft = root.theme-preference;
                             root.auto-draft = root.auto-enabled;
                             root.modal-kind = 3;
                             theme-select.focus();
@@ -1011,13 +1074,81 @@ export component WorkbenchWindow inherits Window {
         }
     }
 
-    if root.inspector-drawer-visible && root.modal-kind == 0 : Rectangle {
+    if root.startup-open : Rectangle {
+        x: 58px; y: 40px; width: parent.width - 58px; height: parent.height - 74px;
+        background: Theme.surface;
+        VerticalLayout {
+            padding: 18px; spacing: 12px;
+            Text { text: "启动"; color: Theme.text; font-size: 18px; font-weight: 600; }
+            HorizontalLayout {
+                WorkbenchButton { label: "准备步骤"; selected: root.startup-tab == 0; clicked => { root.startup-tab = 0; } }
+                WorkbenchButton { label: "组件版本"; selected: root.startup-tab == 1; clicked => { root.startup-tab = 1; root.about-refresh(); } }
+                Rectangle { horizontal-stretch: 1; }
+                WorkbenchButton {
+                    label: root.startup-tab == 0 ? "重新检测" : "重新读取";
+                    clicked => {
+                        if root.startup-tab == 0 { root.target-refresh(); }
+                        else { root.about-refresh(); }
+                    }
+                }
+            }
+            if root.startup-tab == 0 : ScrollView {
+                vertical-stretch: 1; content-width: self.visible-width; horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    spacing: 12px;
+                    Text { text: "1. 安装前端"; color: Theme.text; font-weight: 600; }
+                    Text { text: root.startup-installation; color: Theme.muted; wrap: word-wrap; }
+                    HorizontalLayout {
+                        WorkbenchButton { label: "选择实例"; clicked => { root.open-target-picker(); } }
+                        WorkbenchButton { label: "管理安装"; clicked => { root.modal-kind = 18; root.manage-installations(); } }
+                    }
+                    Text { text: "2. 准备方案"; color: Theme.text; font-weight: 600; }
+                    Text { text: root.startup-directory + "\n" + root.startup-preparation; color: Theme.muted; wrap: word-wrap; }
+                    WorkbenchButton { label: "查看方案"; clicked => { root.activate-page(0); } }
+                    Text { text: "3. 启用输入源"; color: Theme.text; font-weight: 600; }
+                    Text { text: "系统启用状态待确认。请在系统输入源或输入法框架中启用所选前端。"; color: Theme.muted; wrap: word-wrap; }
+                    WorkbenchButton {
+                        label: "查看系统启用说明"; active: root.startup-input-guide != "";
+                        clicked => {
+                            if root.startup-input-guide != "" { Platform.open-url(root.startup-input-guide); }
+                        }
+                    }
+                    Text { text: "4. 部署并试打"; color: Theme.text; font-weight: 600; }
+                    Text { text: "可稍后从工作台部署，并在底部试输入框使用系统输入法确认输入。"; color: Theme.muted; wrap: word-wrap; }
+                    Text {
+                        text: root.startup-input-confirmation != "" && root.startup-input-confirmation == root.startup-target-key
+                            ? "用户已确认当前目标的试输入结果。" : "试输入结果待确认。";
+                        color: Theme.muted;
+                    }
+                    WorkbenchButton {
+                        label: "确认试输入符合预期";
+                        active: root.test-text != "" && root.startup-target-key != "" && root.startup-input-target == root.startup-target-key;
+                        clicked => { root.startup-input-confirmation = root.startup-target-key; }
+                    }
+                    WorkbenchButton { label: "进入工作台试打"; clicked => { root.startup-open = false; root.test-expanded = true; test-input.focus(); } }
+                }
+            }
+            if root.startup-tab == 1 : startup-version-pane := AboutPanel {
+                components: root.about-components; target-label: root.target-title;
+                current-tab: 0; versions-only: true;
+                read-time: root.about-read-time;
+                version-summary: root.about-version-summary;
+                show-copy-text: root.about-copy-text;
+                refresh => { root.about-refresh(); }
+                copy-versions => { root.about-copy-text = true; startup-version-pane.copy-summary(); }
+                project(id) => { let url = root.about-project-url(id); if url != "" { Platform.open-url(url); } }
+                cancelled => { root.startup-tab = 0; }
+            }
+        }
+    }
+
+    if root.inspector-drawer-visible && root.modal-kind == 0 && !root.startup-open : Rectangle {
         y: 40px;
         width: root.width; height: root.height - 74px;
         background: #12141a22;
         TouchArea { clicked => { root.close-inspector-drawer(); } }
     }
-    if root.inspector-drawer-visible && root.modal-kind == 0 : Rectangle {
+    if root.inspector-drawer-visible && root.modal-kind == 0 && !root.startup-open : Rectangle {
         x: root.width - self.width;
         y: 40px;
         width: 298px;
@@ -1110,17 +1241,31 @@ export component WorkbenchWindow inherits Window {
                 refresh => { root.recovery-action("refresh"); }
                 cancelled => { root.close-modal(); }
             }
+            if root.modal-kind == 19 : VerticalLayout {
+                padding: 20px; spacing: 16px;
+                Text { text: "欢迎使用松烟墨"; color: Theme.text; font-size: 18px; }
+                Text { text: "从启动页查看前端安装、方案与输入准备。您也可以稍后从左侧启动入口继续。"; color: Theme.muted; wrap: word-wrap; }
+                Rectangle { vertical-stretch: 1; }
+                WorkbenchButton { label: "查看启动步骤"; clicked => { root.close-modal(); root.startup-open = true; } }
+                WorkbenchButton { label: "稍后"; clicked => { root.close-modal(); } }
+            }
             settings-pane := VerticalLayout {
                 visible: root.modal-kind == 3;
                 padding: 20px;
                 spacing: 10px;
                 Text { text: "设置"; color: Theme.text; font-size: 18px; font-weight: 600; }
+                HorizontalLayout {
+                    WorkbenchButton { label: "偏好设置"; selected: root.settings-tab == 0; clicked => { root.select-settings-tab(0); } }
+                    WorkbenchButton { label: "常用快捷键"; selected: root.settings-tab == 1; clicked => { root.select-settings-tab(1); } }
+                }
+                VerticalLayout {
+                    visible: root.settings-tab == 0;
                 Text { text: "外观"; color: Theme.text; font-size: 13px; }
                 theme-select := VisualChoice {
                     model: ["跟随系统", "日间", "夜间"];
                     current-index: root.theme-draft;
                     accessible-label: "外观";
-                    selected(index) => { root.theme-draft = index; }
+                    selected(index) => { root.choose-theme-draft(index); }
                 }
                 HorizontalLayout {
                     spacing: 8px;
@@ -1140,14 +1285,14 @@ export component WorkbenchWindow inherits Window {
                     text: root.auto-available ? "编辑完成后自动保存并部署，连续修改合并执行。" : "当前目标的部署能力待验证。";
                     color: Theme.muted; font-size: 12px; wrap: word-wrap;
                 }
+                }
+                if root.settings-tab == 1 : ScrollView {
+                    vertical-stretch: 1; content-width: self.visible-width;
+                    Text { text: "松烟墨\n" + root.about-tool-shortcuts + "\n\n输入法 · 上次确认部署\n" + root.about-input-shortcuts; color: Theme.text; wrap: word-wrap; }
+                }
                 about-entry := WorkbenchButton {
-                    label: "关于松烟墨"; icon: @image-url("icons/info.svg"); show-icon: true; icon-size: 17px;
-                    clicked => {
-                        root.about-tab = 0; root.about-copy-text = false; root.about-status = "";
-                        root.modal-kind = 5;
-                        root.about-refresh();
-                        about-pane.focus-entry();
-                    }
+                    label: "组件版本";
+                    clicked => { root.show-startup-versions(); }
                 }
                 Rectangle { vertical-stretch: 1; }
                 HorizontalLayout {
@@ -1156,11 +1301,10 @@ export component WorkbenchWindow inherits Window {
                     WorkbenchButton { label: "取消"; clicked => { root.close-modal(); } }
                     WorkbenchButton {
                         emphasized: true;
+                        visible: root.settings-tab == 0;
                         label: "保存";
                         clicked => {
-                            root.theme-preference = root.theme-draft;
-                            root.auto-set(root.auto-draft);
-                            root.close-modal();
+                            root.save-preferences();
                         }
                     }
                 }
@@ -1181,6 +1325,7 @@ export component WorkbenchWindow inherits Window {
                 status-text: root.about-status;
                 version-summary: root.about-version-summary;
                 current-tab: root.about-tab;
+                read-time: root.about-read-time;
                 show-copy-text: root.about-copy-text;
                 tab-changed(tab) => { root.about-tab = tab; }
                 refresh => { root.about-refresh(); }
@@ -1280,6 +1425,27 @@ export component WorkbenchWindow inherits Window {
                 busy: root.target-scanning;
                 selected(index) => { if root.target-select(index) { root.close-modal(); } }
                 refresh => { root.target-refresh(); }
+                manage => { root.modal-kind = 18; root.manage-installations(); }
+                startup => {
+                    root.close-modal();
+                    root.startup-open = true;
+                    root.startup-tab = 0;
+                    startup-entry.focus();
+                    root.about-refresh();
+                }
+                cancelled => { root.close-modal(); }
+            }
+            installation-pane := InstallationManager {
+                visible: root.modal-kind == 18;
+                choices: root.installation-choices;
+                status: root.installation-status;
+                busy: root.installation-busy;
+                can-recheck: root.installation-can-recheck;
+                can-handoff: root.installation-can-handoff;
+                handoff-label: root.installation-handoff-label;
+                guide: root.installation-guide;
+                command: root.installation-command;
+                action(index, operation) => { root.installation-action(index, operation); }
                 cancelled => { root.close-modal(); }
             }
             Rectangle {

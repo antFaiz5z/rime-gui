@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>松烟墨（rime-gui） · 交互设计稿 1.3</title>
+<title>松烟墨（rime-gui） · 交互设计稿 1.8</title>
 <link rel="icon" href="data:,">
 <style>
 :root{
@@ -168,8 +168,11 @@ hr{border:none;border-top:1px solid var(--border);margin:6px 0}
 #rail button[aria-expanded=true]{background:var(--selected);color:var(--text)}
 @media(max-height:610px){
  #rail{padding-block:5px;gap:2px}
- #rail button{min-height:43px;gap:1px}
+ #rail button{min-height:40px;gap:1px}
  #rail hr{margin-block:3px}
+}
+@media(max-height:560px){
+ #rail button{min-height:36px}
 }
 .pref-row{min-height:62px;gap:16px;padding:13px 0}
 .pref-row+.pref-row{border-top:1px solid var(--border)}
@@ -178,7 +181,6 @@ hr{border:none;border-top:1px solid var(--border);margin:6px 0}
 .pref-scope{padding:10px 0 2px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
 .pref-scope code{overflow-wrap:anywhere}
 .pref-row button[disabled]{opacity:.45}
-#modal .prefs{padding:0 18px 5px}
 #modal .log-info{margin-bottom:14px}
 .log-tabs{margin-bottom:12px;gap:0}
 .log-tabs button{padding:5px 12px;height:28px;color:var(--muted);border-radius:var(--radius);font-size:12px}
@@ -440,22 +442,19 @@ dialog>.body{overflow:auto;overflow-wrap:anywhere;min-height:0}
 .field-head .icon-btn[data-act=detail]:hover{color:var(--text)}
 
 
-/* 关于沿用系统设置对话框。固定目标和页签，只滚动只读内容。 */
-.pref-about{width:100%;text-align:left;border-top:1px solid var(--border);white-space:normal}
-.pref-about:hover b{text-decoration:underline;text-underline-offset:3px}
-.pref-about small{font-size:11.5px}
-.pref-about .pref-dot{display:grid;place-items:center;width:31px;height:31px;border-radius:var(--radius);background:var(--surface-alt);border:1px solid var(--border)}
-#modal[data-about]{width:min(590px,92vw);height:min(640px,88vh)}
-#modal[data-about]>.body{display:flex;flex-direction:column;overflow:hidden;flex:1}
-#modal[data-about]>footer{min-height:52px;gap:12px}
-.ab-head{padding:13px 18px 9px;flex:none;border-bottom:1px solid var(--border)}
-.ab-head>.line:first-child{font-size:12px;margin-bottom:12px}
-.ab-tabs{background:var(--surface-alt);border:1px solid var(--border);padding:2px;gap:2px;border-radius:var(--radius)}
-.ab-tabs .btn{flex:1;height:27px;justify-content:center;background:transparent;box-shadow:none;border:0;color:var(--muted)}
-.ab-tabs .btn[aria-pressed=true]{background:var(--surface-raised);color:var(--text);font-weight:600;box-shadow:0 0 0 1px var(--border),0 1px 2px #0001}
-.ab-tabs .btn:hover{color:var(--text)}
-#ab-content{min-height:0;overflow:auto;flex:1;padding:0 18px 12px;scroll-padding:5px}
-#ab-content:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+/* 设置中页签固定，内容单独滚动。组件版本复用相同的紧凑信息行。 */
+#modal:has(#pref-tabs){width:min(590px,92vw);height:min(510px,86vh)}
+#modal:has(#pref-tabs)>.body{display:flex;flex-direction:column;overflow:hidden;flex:1}
+.pref-head{padding:10px 18px;flex:none;border-bottom:1px solid var(--border)}
+#pref-tabs{background:var(--surface-alt);border:1px solid var(--border);padding:2px;gap:2px;border-radius:var(--radius)}
+#pref-tabs .btn{flex:1;height:27px;justify-content:center;background:transparent;box-shadow:none;border:0;color:var(--muted)}
+#pref-tabs .btn[aria-selected=true]{background:var(--surface-raised);color:var(--text);font-weight:600;box-shadow:0 0 0 1px var(--border),0 1px 2px #0001}
+#pref-tabs .btn:hover{color:var(--text)}
+#pref-content{min-height:0;overflow:auto;flex:1;padding:0 18px 12px}
+.component-target{margin:0;color:var(--muted)}
+.component-toolbar{flex-wrap:wrap;margin:12px 0;gap:8px}
+.component-toolbar [role=status]{font-size:11.5px}
+#nav .startup-steps{margin-top:8px;padding-top:7px;border-top:1px solid var(--border)}
 .ab-section h3{display:flex;justify-content:space-between;gap:6px;align-items:center;margin:16px 0 3px;font-size:12px;line-height:18px}
 .ab-section h3 span{color:var(--muted);font-size:11px;font-weight:400}
 .ab-row{display:grid;grid-template-columns:minmax(0,1fr) auto 52px;align-items:center;gap:12px;padding:8px 0;font-size:12.5px;line-height:17px}
@@ -470,15 +469,14 @@ dialog>.body{overflow:auto;overflow-wrap:anywhere;min-height:0}
 .ab-chords{gap:7px;font-size:11px}
 .ab-chord i{font-style:normal;font-size:10px;color:var(--muted)}
 .ab-chord kbd{display:inline-block;min-width:23px;padding:2px 6px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface-alt);box-shadow:0 1px 0 var(--border);font:500 11.5px/16px var(--mono);text-align:center}
-#ab-footer{font-size:11.5px;gap:7px}
 #modal .ab-note{font-size:11.5px;margin:4px 0}
-@media(max-height:610px){.ab-head{padding-block:8px}.ab-head>.line:first-child{margin-bottom:7px}.ab-section h3{margin-top:10px}.ab-row{padding:6px 0}}
+@media(max-height:610px){.pref-head{padding-block:8px}.ab-section h3{margin-top:10px}.ab-row{padding:6px 0}}
 
 </style>
 </head>
 <body>
 <header id="review">
-  <div class="brand line"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8 25V7h8c4 0 7 2 7 6s-3 6-7 6h-3m3 0 6 6M12 11v14" stroke="var(--surface)" stroke-width="2.2" fill="none" stroke-linejoin="round"/><circle cx="24.4" cy="7.6" r="1.4" fill="var(--surface)"/></svg><b>松烟墨（rime-gui）</b><span class="muted">交互设计稿</span><code>1.3</code></div>
+  <div class="brand line"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8 25V7h8c4 0 7 2 7 6s-3 6-7 6h-3m3 0 6 6M12 11v14" stroke="var(--surface)" stroke-width="2.2" fill="none" stroke-linejoin="round"/><circle cx="24.4" cy="7.6" r="1.4" fill="var(--surface)"/></svg><b>松烟墨（rime-gui）</b><span class="muted">交互设计稿</span><code>1.6</code></div>
   <nav class="views line" aria-label="设计稿目录"><button data-act="view" data-id="app">交互预览</button><button data-act="view" data-id="components">组件规范</button><button data-act="view" data-id="flows">交互说明</button></nav>
   <div id="review-tools" class="line"></div>
 </header>
@@ -566,9 +564,16 @@ function ib(act,glyph,title,id='',more=''){return '<button class="icon-btn" data
 function btn(act,text,cls='',id='',more=''){return '<button class="btn '+cls+'" data-act="'+act+'" data-id="'+esc(id)+'" '+more+'>'+text+'</button>'}
 const clone=x=>structuredClone(x), same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const names={mac:['鼠须管','Squirrel','macOS','Cupertino','~/Library/Rime','squirrel.custom.yaml'],win:['小狼毫','Weasel','Windows','Fluent','%APPDATA%\\Rime','weasel.custom.yaml'],fcitx:['Fcitx5-Rime','Fcitx5','Linux','COSMIC','~/.local/share/fcitx5/rime','fcitx5.custom.yaml'],ibus:['IBus-Rime','IBus','Linux','COSMIC','~/.config/ibus/rime','ibus_rime.custom.yaml']};
+const frontendExamples={
+ mac:{version:'1.1.2',channel:'鼠须管官方 PKG',path:'/Library/Input Methods/Squirrel.app',arch:'arm64',dependency:'由安装包提供引擎与共享数据'},
+ win:{version:'0.17.4',channel:'小狼毫官方安装程序',path:'%ProgramFiles%\\Rime\\weasel-0.17.4',arch:'x64',dependency:'由安装程序注册输入法及其服务'},
+ fcitx:{version:'5.1.4',channel:'发行版软件包 · fcitx5-rime',path:'/usr/lib/…/fcitx5/rime.so',arch:'amd64',dependency:'Fcitx5 框架、librime 与发行版共享数据'},
+ ibus:{version:'1.5.0',channel:'发行版软件包 · ibus-rime',path:'/usr/lib/…/ibus-engine-rime',arch:'amd64',dependency:'IBus 框架、librime 与发行版共享数据'}
+};
 const tabs={schemas:['方案','输入方案','layers'],dicts:['词库','词典与词库','book'],plugins:['插件','插件与扩展','puzzle'],common:['常用','常用配置','sliders'],all:['全部','全部配置','tree']};
+const startupPages={steps:['准备步骤','check'],versions:['组件版本','box']};
 const categories={global:['全局与方案切换','transfer'],menu:['候选菜单','list'],keys:['中西文与按键','keyboard'],spelling:['拼写与分段','type'],translator:['词典与翻译','book'],filter:['转换与标点','locale'],schema:['方案与引擎','layers'],frontend:['平台前端','monitor'],plugins:['插件与模型','puzzle'],advanced:['高级与未适配','code']};
-const ui={view:'app',theme:'light',tab:'common',sub:'menu',q:'',dirty:false,custom:false,scope:'',panel:'diff',open:innerWidth>=1120,selected:'menu/page_size',fold:new Set(),back:null,version:0,scenario:'normal',test:true};
+const ui={view:'app',theme:'light',tab:'common',sub:'menu',startupPage:'steps',q:'',dirty:false,custom:false,scope:'',panel:'diff',open:innerWidth>=1120,selected:'menu/page_size',fold:new Set(),back:null,version:0,scenario:'normal',test:true};
 let env, targets={}, composing=false, lastTrigger=null, popupTrigger=null, toastId;
 const isResource=()=>['schemas','dicts','plugins'].includes(ui.tab);
 const mod=()=>env.id==='mac'?'⌘':'Ctrl+';
@@ -1057,7 +1062,8 @@ const Resources = (() => {
     if(['user-import','import-phrases'].includes(act)){d.importKind=act;dialog(act==='user-merge'?'合并词典快照':act==='user-import'?'导入用户词典 TSV':'导入短语文本',`<div class="res-section"><p>${act==='user-merge'?'合并不会覆盖回历史状态；操作前先获取独占访问并备份。':act==='user-import'?'列：词条、编码、提交次数（整数）。':'列：短语、编码、顺序（正整数）。'}</p><textarea id="res-import" rows="5" placeholder="输入以 Tab 分隔的演示文本"></textarea><p id="res-error" class="bad" role="alert"></p><p class="muted">先预览有效行与无效行；HTML 不读取实际数据库。</p></div>`,button('cancel-plan','','取消')+button('import-preview','','预览','primary'));return;}
     if(act==='import-preview'){const lines=document.getElementById('res-import').value.trim().split('\n').filter(Boolean),rows=lines.map(t=>t.split('\t'));if(!lines.length||rows.some(r=>r.length!==3||!r[0]||!r[1]||!/^\d+$/.test(r[2])||(d.importKind==='import-phrases'&&Number(r[2])<1))){document.getElementById('res-error').textContent='每行须有 3 列，以 Tab 分隔；最后一列须为有效整数。';return;}d.importRows=rows;dialog('检查导入计划',`<div class="res-section"><p>有效 ${rows.length} 行 · 无效 0 行</p><p>目标：${d.importKind==='import-phrases'?'custom_phrase.txt':'luna_pinyin.userdb'}</p><p>先备份当前数据，再通过兼容接口导入；${d.importKind==='import-phrases'?'同编码、同短语的条目更新顺序，以最后一条为准。':'重复条目按引擎规则合并，实际条数由引擎返回。'}</p></div>`,button('cancel-plan','','取消')+button('import-confirm','','确认导入','primary'));return;}
     if(act==='import-confirm'){if(d.importKind==='import-phrases'){for(const [text,code,w] of d.importRows){const p=d.phrases.find(p=>p.code===code&&p.text===text);if(p)p.weight=Number(w);else d.phrases.push({text,code,weight:Number(w)});}}else d.userRows+=d.importRows.length;logTask('导入数据','示例行已合并；正式实现需要独占与兼容性校验。');closeDialog();render();return;}
-    if(['user-backup','user-sync'].includes(act)){logTask(act==='user-backup'?'用户词典快照':'用户词典同步','演示：仅记录任务，不访问真实学习数据。');toast('已完成示例任务');return;}
+    if(act==='user-sync')return Sync.open(x?.userdb?x:find('userdb'));
+    if(['user-backup'].includes(act)){logTask(act==='user-backup'?'用户词典快照':'用户词典同步','演示：仅记录任务，不访问真实学习数据。');toast('已完成示例任务');return;}
     if(act==='local-preview'){const f=document.getElementById('res-file');dialog('本地导入计划',`<div class="res-section"><p>${f?.files?.length?'已选择 '+f.files.length+' 个文件':'演示：personal.schema.yaml'}</p><p>文件归属：待扫描 · 方案依赖：待试编译</p><p class="warn">本地包在完成内容扫描前不能作为可安装方案。HTML 仅呈现导入入口和计划。</p></div>`,button('cancel-plan','','关闭'));return;}
   }
   return {init,groups,main,inspector,handle,schemas:()=>data().schemas.filter(x=>x.installed).map(x=>({id:x.id,name:x.name}))};
@@ -3035,7 +3041,14 @@ function renderStatus(){
 }
 function navigation(){
  const gs=groups();
- $('#rail').innerHTML=Object.entries(tabs).map(([id,[short,long,i]],idx)=>`${idx===3?'<hr>':''}<button data-act="tab" data-id="${id}" title="${long}" aria-label="${long}" aria-current="${ui.tab===id}">${icon(i,19)}${short}</button>`).join('')+`<div class="grow"></div><hr>${[['tasks','history','历史','任务记录与部署日志'],['manage','archive','备份','备份、导入导出与版本回滚'],['settings','gear','设置','外观、自动部署、备份策略与关于']].map(([act,glyph,text,hint])=>`<button data-act="${act}" aria-haspopup="${act==='manage'?'true':'dialog'}" title="${hint}">${icon(glyph,18)}${text}</button>`).join('')}`;
+ $('#rail').innerHTML=`<button data-act="frontend-startup" aria-current="${ui.startup}" title="启动">${icon('check',19)}启动</button>`+Object.entries(tabs).map(([id,[short,long,i]],idx)=>`${idx===3?'<hr>':''}<button data-act="tab" data-id="${id}" title="${long}" aria-label="${long}" aria-current="${!ui.startup&&ui.tab===id}">${icon(i,19)}${short}</button>`).join('')+`<div class="grow"></div><hr>${[['tasks','history','历史','任务记录与部署日志'],['manage','archive','备份','备份、导入导出与版本回滚'],['sync','refresh','同步','多端配置、短语和学习词库同步'],['settings','gear','设置','偏好设置与常用快捷键']].map(([act,glyph,text,hint])=>`<button data-act="${act}" aria-haspopup="dialog" title="${hint}">${icon(glyph,18)}${text}</button>`).join('')}`;
+ if(ui.startup){
+  const pages=Object.entries(startupPages).map(([id,[label,glyph]])=>`<button class="line" data-act="frontend-page" data-id="${id}" aria-current="${ui.startupPage===id}">${icon(glyph,15)}${label}</button>`).join('');
+  const steps=ui.startupPage==='steps'?`<div class="startup-steps">${['安装系统前端','配置目录与输入方案','启用系统输入源','重新部署并试打'].map((label,index)=>btn('frontend-step',`${index+1}. ${label}`,'line',String(index+1))).join('')}</div>`:'';
+  $('#nav').innerHTML=`<div class="paneheading line">启动</div><div class="sub-list">${pages}${steps}</div>`;
+  $('#crumb').innerHTML=`<span class="muted">启动</span>${icon('right',12)}<b>${startupPages[ui.startupPage][0]}</b>`;
+  return;
+ }
  $('#nav').innerHTML=`<div class="paneheading line">${tabs[ui.tab][1]}</div><div class="sub-list">${gs.map(g=>{
  const n=isResource()?0:subFields(g.id).reduce((sum,f)=>sum+draftSize(f),0);
  return `<button class="line" data-act="sub" data-id="${g.id}" aria-current="${ui.sub===g.id&&!ui.q&&!ui.dirty}">${icon(g.icon,15)}<span class="grow">${g.label}</span>${n?'<small>'+n+'</small>':''}</button>`;
@@ -3100,6 +3113,7 @@ function sections(){
 }
 function renderList(){
  const area=$('#canvas');
+ if(ui.startup){area.innerHTML=ui.startupPage==='versions'?TargetInfo.versionsPage():FrontendInstall.startup();return}
  if(isResource()){area.innerHTML=Resources.main();return}
  const blocks=sections().filter(g=>g[3].length);
  const other=(ui.dirty||ui.custom)&&!ui.scope&&!ui.q?(ui.custom?Object.keys(env.saved):[...new Set([...Object.keys(env.drafts),...Object.keys(env.errors)])]).filter(a=>{
@@ -3226,18 +3240,22 @@ function dialog(title,body,footer=''){
  (el.querySelector('[autofocus]')||el.querySelector('header button')).focus();
 }
 function closeDialog(){
- if(About.active())return About.back();
- const el=$('#modal');if(el.open)el.close();el.innerHTML='';
+ const el=$('#modal');Sync.clearPreview();if(el.open)el.close();el.innerHTML='';
  if(ui.importing){ui.importing=null;leavePreview();renderStatus()}
  if(lastTrigger?.isConnected)lastTrigger.focus();
+ else if(lastTrigger?.dataset.act){
+  const {act,id}=lastTrigger.dataset;
+  $$('[data-act]').find(button=>button.dataset.act===act&&button.dataset.id===id)?.focus();
+ }
 }
 // 这里的版本只用于离线设计评审。正式端从当前目标的环境快照读取。
-const About=(()=>{
+const TargetInfo=(()=>{
+ const toolVersion='0.1.0';
  const platforms={
-   mac:['鼠须管 Squirrel','1.0.3','rime/squirrel','应用包信息'],
-   win:['小狼毫 Weasel','0.16.3','rime/weasel','前端程序文件'],
-   fcitx:['Fcitx5-Rime','5.1.8','fcitx/fcitx5-rime','发行版软件包'],
-   ibus:['IBus-Rime','1.5.1','rime/ibus-rime','发行版软件包']
+   mac:['鼠须管 Squirrel','rime/squirrel','应用包信息'],
+   win:['小狼毫 Weasel','rime/weasel','前端程序文件'],
+   fcitx:['Fcitx5-Rime','fcitx/fcitx5-rime','发行版软件包'],
+   ibus:['IBus-Rime','rime/ibus-rime','发行版软件包']
  };
  const modules={
    lua:['librime-lua','hchunhui/librime-lua','日期脚本'],
@@ -3245,30 +3263,31 @@ const About=(()=>{
    predict:['librime-predict','rime/librime-predict','预测数据']
  };
  const keys={Shift_L:'左 Shift',Shift_R:'右 Shift',Control_L:'左 Ctrl',Control_R:'右 Ctrl',Caps_Lock:'Caps Lock',Control:'Ctrl',comma:',',period:'.',grave:'`',minus:'−',equal:'=',bracketleft:'[',bracketright:']',space:'空格',Return:'Enter',Page_Up:'Page Up',Page_Down:'Page Down',Left:'←',Right:'→',Up:'↑',Down:'↓'};
- let pending=null,tab='versions',time='';
+ const readTimes=new Map();
  function inventory(){
-   const [name,version,slug,source]=platforms[env.id];
-   const core=[[name,version,source,slug],['librime',readFor('runtime/librime','*',env.effective)||'版本未知','目标前端的引擎','rime/librime']];
+   const [name,slug,source]=platforms[env.id],installed=FrontendInstall.isInstalled(env.id);
+   const core=[[name,installed?frontendExamples[env.id].version:'未检测到',source,slug],['librime',installed?(readFor('runtime/librime','*',env.effective)||'版本未知'):'待确认','目标前端的引擎','rime/librime']];
    if(env.id==='fcitx')core.unshift(['Fcitx 5','5.1.10','输入法框架 · 发行版软件包','fcitx/fcitx5']);
    if(env.id==='ibus')core.unshift(['IBus','1.5.30','输入法框架 · 发行版软件包','ibus/ibus']);
    const plugins=[],assets=[];
    for(const p of env.res.plugins){
      const info=modules[p.id];
      if(info){
-       const state=p.module===true?'已检测到，版本未知':p.module===false?'目标未提供':'待确认';
-       plugins.push([info[0],state,(p.module===true?'随目标前端提供':p.module===false?'当前前端缺少模块':'等待能力检测'),info[1]]);
+       const state=!installed?'待确认':p.module===true?'已检测到，版本未知':p.module===false?'目标未提供':'待确认';
+       plugins.push([info[0],state,!installed?'等待检测前端':p.module===true?'随目标前端提供':p.module===false?'当前前端缺少模块':'等待能力检测',info[1]]);
      }
      const detail=!p.resource?'未发现资源':p.id==='custom_lua'?'本地文件':'已安装资源';
      assets.push([info?.[2]||p.name,p.resource?'版本未知':'未检测到',detail+' · '+p.file,'']);
    }
    const tools=[
+     ['rime-plum','0.4.0','松烟墨内置配方库','lotem/rime-cli'],
      ['Plum',env.id==='mac'?'已检测到，版本未知':'未检测到',env.id==='mac'?'本地脚本 · 未记录提交':'可选配方工具','rime/plum'],
      ['rime-cli','未检测到','可选命令行工具','lotem/rime-cli']
    ];
    return [['前端与引擎',core],['原生插件',plugins],['配方与工具',tools],['脚本与模型',assets]];
  }
  function summary(){
-   return ['松烟墨（rime-gui） · 离线设计示例',names[env.id][2]+' · '+names[env.id][0],...inventory().flatMap(([group,items])=>[group,...items.map(([name,version])=>name+'  '+version)])].join('\n');
+   return ['松烟墨（rime-gui） '+toolVersion+' · 离线设计示例',names[env.id][2]+' · '+names[env.id][0],...inventory().flatMap(([group,items])=>[group,...items.map(([name,version])=>name+'  '+version)])].join('\n');
  }
  function versions(){
    return inventory().map(([group,rows])=>`<section class="ab-section"><h3>${group}</h3>${rows.map(([name,value,source,slug])=>`<div class="ab-row"><div><b>${esc(name)}</b><small>${esc(source)}</small></div><span class="ab-version ${/^\d/.test(value)?'mono':'muted'}">${esc(value)}</span>${slug?`<a href="https://github.com/${slug}" aria-label="打开 ${esc(name)} 的项目主页" target="_blank" rel="noopener noreferrer">项目${icon('arrow',12)}</a>`:'<span class="muted ab-local">—</span>'}</div>`).join('')}</section>`).join('');
@@ -3322,71 +3341,57 @@ const About=(()=>{
    return rows.map(([label,code,hint])=>`<div class="ab-row ab-key-row"><div><b>${esc(label)}</b><small>${esc(hint)}</small></div><div class="ab-chords">${keycaps(code)}</div></div>`).join('');
  }
  function shortcuts(){
-   const checked=env.id!=='ibus'&&env.effective, enabled=readFor('schema_list','*',env.effective)?.some(x=>(x?.schema||x)===env.schema);
+   const checked=FrontendInstall.isInstalled(env.id)&&env.id!=='ibus'&&env.effective, enabled=readFor('schema_list','*',env.effective)?.some(x=>(x?.schema||x)===env.schema);
    const label=checked?'上次已部署 r'+env.deployed:'生效待确认';
    const message=!checked?'此目标尚无可核实的部署结果。请从前端核对实际按键。':!enabled?'此方案未在上次部署的方案清单中启用。':env.busy||env.outcome||env.revision!==env.deployed?'当前部署结果待核对。仅列出上次确认的绑定。':'按处理顺序列出绑定。实际输入还取决于活动方案和应用环境。';
    const rows=checked&&enabled?inputKeys():[];
    return `<section class="ab-section"><h3>松烟墨 <span>${esc(names[env.id][2])}</span></h3>${shortcutRows(appKeys())}</section>
    <section class="ab-section"><h3>输入法 · ${esc(schemaName(env.schema))} <span>${esc(label)}</span></h3><p class="ab-note">${esc(message)}${count()?' 草稿未计入。':''}</p>${shortcutRows(rows)}</section>`;
  }
- function draw(){
-   const modal=$('#modal'), version=tab==='versions';
-   modal.dataset.about=tab;
-   $('#ab-content').innerHTML=version?versions():shortcuts();
-   $('#ab-content').scrollTop=0;
-   $$('[data-act="ab-tab"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===tab)));
-   $('#ab-footer').innerHTML=version?`<span class="grow muted" role="status" id="ab-result">示例读取于 ${esc(time)}</span>${btn('ab-refresh',icon('refresh',13)+'重新读取')}${btn('ab-copy',icon('copy',13)+'复制版本信息')}`:'<span class="muted grow">输入框和中文组合输入优先处理按键。</span>';
+ function versionsPage(){
+   if(!readTimes.has(env.id))readTimes.set(env.id,new Date());
+   const time=readTimes.get(env.id).toLocaleTimeString('zh-CN',{hour12:false});
+   const [name,,platform]=names[env.id];
+   return `<div class="pad" id="component-versions"><h2>组件版本</h2><p class="component-target">${esc(name)} · ${esc(platform)}</p>
+     <p class="component-target">松烟墨 <code>${toolVersion}</code> · 示例</p>
+     <div class="line component-toolbar"><span class="grow muted" id="component-read-time" role="status">示例读取于 ${esc(time)}</span>${btn('component-refresh',icon('refresh',13)+'重新读取')}${btn('component-copy',icon('copy',13)+'复制版本信息')}</div>${versions()}</div>`;
  }
- function open(){
-   pending={theme:$('#pref-theme').value,limit:$('#pref-limit').value,auto:$('#pref-auto').getAttribute('aria-checked')};
-   tab='versions';time=new Date().toLocaleTimeString('zh-CN',{hour12:false});
-   dialog('关于松烟墨',`<div class="ab-head"><div class="line"><b>${esc(names[env.id][0])} · ${esc(names[env.id][2])}</b><span class="grow"></span><small>设计稿 v1.3 · 示例数据</small></div>
-   <div class="ab-tabs line" role="group" aria-label="关于页面">${btn('ab-tab',icon('box',14)+'组件版本','','versions','autofocus')}${btn('ab-tab',icon('keyboard',15)+'常用快捷键','','shortcuts')}</div></div>
-   <div id="ab-content" tabindex="0" aria-label="关于详情"></div>`,`${btn('ab-back',icon('left',12)+'返回设置','quiet')}<div id="ab-footer" class="line grow"></div>`);
-   draw();
- }
- function back(){
-   if(!pending)return;
-   const form=pending;pending=null;delete $('#modal').dataset.about;
-   preferences();
-   $('#pref-theme').value=form.theme;$('#pref-limit').value=form.limit;
-   $('#pref-auto').setAttribute('aria-checked',form.auto);
-   $('[data-act="about"]').focus();
- }
- async function copy(){
-   const el=$('#ab-result'),text=summary();
-   try{
-     await navigator.clipboard.writeText(text);
-     if(el?.isConnected)el.textContent='已复制示例版本信息';
-   }catch{
-     if(!el?.isConnected)return;
-     el.innerHTML='<input readonly class="input full" aria-label="手动复制版本信息">';
-     const field=el.querySelector('input');field.value=text.replaceAll('\n',' · ');field.select();
-   }
- }
- function handle(action,id){
-   if(action==='ab-back')return back();
-   if(action==='ab-copy')return copy();
-   if(action==='ab-refresh'){
-     time=new Date().toLocaleTimeString('zh-CN',{hour12:false});draw();
-     $('#ab-result').textContent='已重新读取示例 · '+time;
-     $('[data-act="ab-refresh"]').focus();return;
-   }
-   if(action==='ab-tab'){tab=id;draw();$('[data-act="ab-tab"][aria-pressed="true"]').focus()}
+ function reread(){
+   readTimes.set(env.id,new Date());
+   const area=$('#canvas'),pos=area.scrollTop;
+   renderList();area.scrollTop=pos;
+   $('#component-read-time').textContent='已重新读取 · '+readTimes.get(env.id).toLocaleTimeString('zh-CN',{hour12:false});
+   $('[data-act="component-refresh"]').focus({preventScroll:true});
  }
  function deployed(){
-   if(!pending||tab!=='shortcuts')return;
-   const area=$('#ab-content'),pos=area.scrollTop;
-   area.innerHTML=shortcuts();area.scrollTop=pos;
+   const panel=$('#pref-shortcuts');
+   if(panel&&!panel.hidden)panel.innerHTML=shortcuts();
  }
- return {open,back,handle,deployed,inputKeys,appKeys,summary,inventory,shortcuts,active:()=>pending!==null};
+ return {versionsPage,reread,deployed,summary,shortcuts};
 })();
 
-function preferences(){
+function selectPreferences(id){
+ const shortcuts=id==='shortcuts';
+ $('#pref-preferences').hidden=shortcuts;
+ $('#pref-shortcuts').hidden=!shortcuts;
+ if(shortcuts)$('#pref-shortcuts').innerHTML=TargetInfo.shortcuts();
+ $('#pref-content').scrollTop=0;
+ $('#pref-close').textContent=shortcuts?'关闭':'取消';
+ $('#pref-save').hidden=shortcuts;
+ for(const tab of $$('#pref-tabs [role="tab"]')){
+   const current=tab.dataset.id===id;
+   tab.setAttribute('aria-selected',String(current));
+   tab.tabIndex=current?0:-1;
+   if(current)tab.focus();
+ }
+}
+function preferences(initial='preferences'){
  const select=(id,label,current,options)=>`<select id="${id}" class="input" aria-label="${label}">${options.map(([v,l])=>`<option value="${v}" ${current===v?'selected':''}>${l}</option>`).join('')}</select>`;
  const unavailable=env.id==='ibus';
  const hint=unavailable?'此目标需要从 IBus 菜单手动部署。':'有效编辑完成后合并 2 秒，保存并部署。已有草稿需单独确认。';
- dialog('软件设置',`<div class="prefs">
+ dialog('软件设置',`<div class="pref-head"><div class="line" id="pref-tabs" role="tablist" aria-label="软件设置">
+   ${btn('pref-tab','偏好设置','','preferences','id="pref-tab-preferences" role="tab" aria-controls="pref-preferences"')}${btn('pref-tab','常用快捷键','','shortcuts','id="pref-tab-shortcuts" role="tab" aria-controls="pref-shortcuts"')}
+  </div></div><div id="pref-content"><div id="pref-preferences" role="tabpanel" aria-labelledby="pref-tab-preferences">
    <label class="line pref-row"><span class="grow"><b>界面主题</b><small>仅改变工具外观，候选窗配色保持不变。</small></span>
     ${select('pref-theme','界面主题',ui.theme,[['system','跟随系统'],['light','浅色'],['dark','深色']])}</label>
    <div class="line pref-scope">${icon('folder',15)}${names[env.id][0]}<code>${esc(names[env.id][4])}</code></div>
@@ -3394,8 +3399,8 @@ function preferences(){
     <button id="pref-auto" class="switch-hit" role="switch" data-act="pref-toggle" aria-label="配置修改即部署" aria-describedby="auto-help" aria-checked="${env.auto}" ${unavailable?'disabled':''}><span class="toggle"></span></button></div>
    <label class="line pref-row"><span class="grow"><b>备份策略</b><small>下次写入时整理自动备份。初始版本、手动备份和导入或回滚前的备份始终保留。</small></span>
     ${select('pref-limit','备份策略',env.retention,[[0,'保留全部自动备份'],[10,'最近 10 份自动备份'],[30,'最近 30 份自动备份']])}</label>
-   <button class="line pref-row pref-about" data-act="about"><span class="pref-dot">${icon('info',17)}</span><span class="grow"><b>关于松烟墨</b><small>组件版本、项目链接与常用快捷键</small></span>${icon('right',15)}</button>
-  </div>`,btn('close','取消')+btn('save-prefs','保存设置','primary'));
+  </div><div id="pref-shortcuts" role="tabpanel" aria-labelledby="pref-tab-shortcuts" tabindex="0" hidden></div></div>`,btn('close','取消','','','id="pref-close"')+btn('save-prefs','保存设置','primary','','id="pref-save"'));
+ selectPreferences(initial);
 }
 function savePreferences(){
  ui.theme=$('#pref-theme').value;
@@ -3467,7 +3472,7 @@ function transact(mode,replacement){
      if(document.activeElement?.matches('[data-field],[data-ed-input]'))refresh();else render();
      const m=$('#modal');
      if(m.open&&m.dataset.history)tasks(m.dataset.history);
-     if(m.open&&m.dataset.about)About.deployed();
+     if(m.open)TargetInfo.deployed();
      toast(msg);if(!flag&&apply)schedule();
    }
  }
@@ -3493,6 +3498,176 @@ function transact(mode,replacement){
    t.deployed=rev;t.effective=effective;
    finish('演示部署完成 · r'+rev+' 的目标配置已核对。');
  },750);
+}
+// 多端同步交互示例仅保存在内存中，连接测试和传输均使用示例结果。
+const Sync=(()=>{
+ const spaces=new Map();
+ function state(){if(!spaces.has(env.id))spaces.set(env.id,{provider:'folder',endpoint:'',config:true,phrases:true,learning:false,policy:'merge',revision:'laptop-r12',tested:false,status:'尚未连接',conflict:'local',history:[]});return spaces.get(env.id)}
+ function diff(x){
+  const key='menu/page_size',sid=env.schema,base=5,local=readFor(key,sid,env.saved),remote=x.revision==='laptop-r12'?8:9;
+  return {key,sid,base,local,remote,conflict:local!==base&&local!==remote};
+ }
+ function capture(){const x=state();if(!$('#sync-endpoint'))return;x.endpoint=$('#sync-endpoint').value.trim();x.config=$('#sync-config').checked;x.phrases=$('#sync-phrases').checked;x.learning=$('#sync-learning').checked;x.policy=$('#sync-policy').value;x.revision=$('#sync-revision').value}
+ function clearPreview(){
+  const el=$('#modal');if(!el.dataset.syncPreview)return;
+  delete el.dataset.syncPreview;state().plan=null;leavePreview();renderStatus();
+ }
+ function validEndpoint(x){
+  if(x.provider==='folder')return /^(\/|[a-z]:[\\/]|\\\\)/i.test(x.endpoint);
+  try{const url=new URL(x.endpoint);return url.protocol==='https:'&&!!url.hostname&&!url.username&&!url.password}catch{return false}
+ }
+ function open(dictionary){
+  clearPreview();
+  const x=state();
+  if(dictionary!==undefined)x.dictionary=dictionary;
+  dialog('同步',`<div class="pad"><p class="line"><b>${esc(names[env.id][0])}</b><span class="grow"></span><small>交互示例 · 内存数据</small></p><label class="line pref-row"><span class="grow"><b>存储位置</b><small>${x.provider==='folder'?'iCloud Drive 使用系统已同步的文件夹。':'远程服务器与局域网 NAS 共用此连接。'}</small></span><select class="input" id="sync-provider" aria-label="存储位置"><option value="folder" ${x.provider==='folder'?'selected':''}>同步文件夹</option><option value="webdav" ${x.provider==='webdav'?'selected':''}>HTTPS WebDAV</option></select></label>
+  <label>${x.provider==='folder'?'文件夹路径':'服务器目录地址'}<input id="sync-endpoint" class="input full" value="${esc(x.endpoint)}" placeholder="${x.provider==='folder'?'选择 iCloud Drive、其他同步目录或本地目录':'https://cloud.example.com/remote.php/dav/files/user/rime/'}"></label>
+  ${x.provider==='webdav'?'<label class="line pref-row"><span>账号</span><input class="input" id="sync-account" autocomplete="off" placeholder="WebDAV 用户名"></label><label class="line pref-row"><span>应用密码</span><input class="input" id="sync-password" type="password" autocomplete="off" placeholder="仅供连接，不随配置同步"></label>':'<p class="muted">macOS 与 Windows 可选择 iCloud Drive。Linux 可选择已同步目录或 WebDAV。写入文件夹后，上传进度由系统同步服务处理。</p>'}
+  <div class="line">${btn('sync-test','测试连接')}<span id="sync-status" role="status">${esc(x.status)}</span></div>
+  <fieldset class="pad"><legend>同步范围</legend><label class="line"><input id="sync-config" type="checkbox" ${x.config?'checked':''}>可移植配置</label><label class="line"><input id="sync-phrases" type="checkbox" ${x.phrases?'checked':''}>自定义短语</label><label class="line"><input id="sync-learning" type="checkbox" ${x.learning?'checked':''}>个人学习词库 · 单独授权合并</label>${x.dictionary?`<p>选中词典 · ${esc(x.dictionary.name)}</p>`:''}<p class="muted">本机路径、凭据和平台专属设置按设备保留。学习词库通过相容引擎合并快照，删除传播需核对。</p></fieldset>
+  <label class="line pref-row"><span class="grow">处理方式</span><select class="input" id="sync-policy"><option value="merge" ${x.policy==='merge'?'selected':''}>比较并合并</option><option value="adopt" ${x.policy==='adopt'?'selected':''}>采用选定版本到本机</option><option value="publish" ${x.policy==='publish'?'selected':''}>发布本机选中配置</option></select></label>
+  <label class="line pref-row"><span class="grow">版本来源</span><select class="input" id="sync-revision"><option value="laptop-r12" ${x.revision==='laptop-r12'?'selected':''}>笔记本 · r12 · 完整版本</option><option value="desktop-r9" ${x.revision==='desktop-r9'?'selected':''}>台式机 · r9 · 完整版本</option><option value="workstation-pending" ${x.revision==='workstation-pending'?'selected':''}>工作电脑 · r3 · 等待文件到齐</option></select></label>
+  <details><summary>同步历史 · ${x.history.length} 条</summary>${x.history.length?x.history.map(text=>`<p>${esc(text)}</p>`).join(''):'<p class="muted">暂无同步记录</p>'}</details><p class="bad" id="sync-error" role="alert"></p></div>`,btn('close','关闭')+btn('sync-preview','预览差异','primary'));
+ }
+ function handle(act,id){
+  if(act==='sync-back')return open();
+  if(act==='sync-test'){capture();const x=state();if(!validEndpoint(x)){$('#sync-error').textContent=x.provider==='webdav'?'请填写 HTTPS 服务器目录地址。账号与密码单独填写。':'请填写同步文件夹的完整路径。';return}x.tested=true;x.status='连接可用（示例）';$('#sync-status').textContent=x.status;$('#sync-error').textContent='';return}
+  if(act==='sync-preview'){
+   capture();const x=state();if(!x.tested||!x.endpoint){$('#sync-error').textContent='请先测试当前连接。';return}if(!x.config&&!x.phrases&&!x.learning){$('#sync-error').textContent='请选择至少一项同步范围。';return}if(env.busy){$('#sync-error').textContent='请先完成当前任务后再生成同步预览。';return}
+   if(x.policy!=='publish'&&x.revision==='workstation-pending'){$('#sync-error').textContent='同步版本尚不完整。文件到齐后才能比较和应用。';return}
+   const publishing=x.policy==='publish',overwrite=x.policy==='adopt',d=diff(x),choose=overwrite||d.conflict;
+   x.plan={target:env.id,revision:env.revision,field:d};
+   const fieldPreview=x.config?`<section><b>每页候选数 · ${esc(d.key)}</b>${publishing?pairs([['已保存值',String(d.local)]]):pairs([['共同基线',String(d.base)],['本机已保存值',String(d.local)],['选定版本',String(d.remote)]])}
+     ${publishing?'<p>接收设备后续可比较和应用此版本。</p>':choose?`<label>冲突选择<select id="sync-conflict" class="input full"><option value="local" ${!overwrite?'selected':''}>保留本机值 ${d.local}</option><option value="remote" ${overwrite?'selected':''}>采用选定版本的值 ${d.remote}</option></select></label>`:d.local===d.remote?'<p>双方值相同。</p>':'<p>仅选定版本修改了此项，可直接合并。</p>'}</section>`:'';
+   const heading=publishing?`发布本机选中配置 · 已保存 r${env.revision}`:`${overwrite?'采用选定版本到本机':'比较并合并'} · ${x.revision}`;
+   const summary=publishing?'已选中的已保存内容将生成独立版本。':'已发现完整版本（示例） · 文件完整性检查通过';
+   const phrases=x.phrases?`<p>自定义短语 · ${publishing?'发布已保存的受管短语':'合并新增条目 1 条'}（示例）</p>`:'';
+   const learning=x.learning?`<p>学习词库 · ${publishing?'发布相容的快照':'合并 luna_pinyin.userdb.txt'}（示例）。先核对词典身份与占用，并备份当前学习库。</p>`:'';
+   const warning=overwrite?'<p class="warn">本次采用选定版本会替换预览中的本机设置。确认前备份当前配置。</p>':'';
+   const draftNote=publishing?'<p>本次发布仅包含已保存内容，当前草稿保留。</p>':count()?'<p class="warn">当前有未应用草稿。可先查看差异，应用或撤销草稿后重新预览再确认。</p>':'';
+   pausePreview();renderStatus();
+   dialog('同步预览',`<div class="pad"><p><b>${esc(heading)}</b></p><p>${summary}</p>${fieldPreview}${phrases}${learning}<p>写入范围仅含选中的受管项。删除项须有明确记录，缺失字段保留本机现状。</p>${warning}${draftNote}<p class="muted">本稿展示示例差异，连接、传输和写入均在内存中模拟。</p></div>`,btn('sync-back','返回修改')+btn('sync-apply',publishing?'确认发布新版本':'备份并应用','primary','',count()&&!publishing?'disabled':''));
+   $('#modal').dataset.syncPreview='true';return;
+  }
+  if(act==='sync-apply'){
+   const x=state();
+   if(env.busy||(count()&&x.policy!=='publish'))return toast('请先处理当前草稿或任务，再重新预览');
+   if(x.plan?.target!==env.id||x.plan.revision!==env.revision)return toast('已保存版本发生变化，请重新预览');
+   const d=x.plan.field,choice=$('#sync-conflict')?.value||'remote';x.plan=null;
+   if(x.policy==='publish'){x.status=x.provider==='folder'?'已写入同步文件夹 · 云端传输待确认':'服务器已接收新版本 · 其他设备应用待确认'}
+   else{
+    const configChanged=x.config&&choice==='remote'&&d.local!==d.remote;
+    const phraseAdded=x.phrases&&!env.res.phrases.some(p=>p.code==='syncdemo'&&p.text==='同步短语示例');
+    if(configChanged||phraseAdded){
+     snapshot('同步应用前备份');
+     if(configChanged)env.saved[address(d.key,d.sid)]=d.remote;
+     if(phraseAdded)env.res.phrases.push({code:'syncdemo',text:'同步短语示例',weight:1});
+     env.revision++;env.undo=[];env.redo=[];
+    }
+    const result=configChanged||phraseAdded?'已应用选中配置 · 等待部署':'已核对选中配置 · 本机无需修改';
+    x.status=result+(x.learning?' · 学习词库待核对（示例）':'');
+   }
+   x.history.unshift(x.status+'（示例）');logTask('多端同步示例',x.status);render();return open();
+  }
+ }
+ document.addEventListener('change',event=>{if(event.target.id==='sync-provider'){capture();const x=state();x.provider=event.target.value;x.endpoint='';x.tested=false;x.status='尚未连接';open()}});
+ document.addEventListener('input',event=>{if(['sync-endpoint','sync-account','sync-password'].includes(event.target.id)){state().tested=false;state().status='连接设置已修改，请重新测试';$('#sync-status').textContent=state().status}});
+ return {open,handle,clearPreview};
+})();
+
+// 前端应用生命周期交互示例。安装交接与本机复检分别呈现。
+const FrontendInstall=(()=>{
+ const installations=new Map(),readiness=new Map(),pending=new Map();let plan=null,welcomeShown=false;
+ function ready(){if(!readiness.has(env.id)){const installed=record(env.id).installed;readiness.set(env.id,{directory:installed,schemeInstalled:installed,schemeEnabled:installed,input:false,deploy:'unknown',tested:false})}return readiness.get(env.id)}
+ function host(){return env.id==='mac'?'mac':env.id==='win'?'win':'linux'}
+ function candidates(){return host()==='mac'?['mac']:host()==='win'?['win']:['fcitx','ibus']}
+ function record(id){if(!installations.has(id))installations.set(id,{installed:id!=='ibus',status:'已读取安装记录（示例）'});return installations.get(id)}
+ function prerequisitesReady(){const r=ready();return record(env.id).installed&&r.directory&&r.schemeInstalled&&r.schemeEnabled}
+ function welcome(){
+  const key='rime-gui-startup-welcome-shown';
+  if(welcomeShown)return;
+  try{if(localStorage.getItem(key)){welcomeShown=true;return}}catch{}
+  $('#rail [data-act="frontend-startup"]').focus();
+  dialog('启动',`<div class="pad"><p>${prerequisitesReady()?'当前目标的前端、目录和方案已就绪。':'按顺序准备前端、配置目录和至少一个启用的输入方案。'}</p><p>以后可在左侧「启动」继续查看。系统输入源和部署试打可稍后操作。</p></div>`,btn('close','稍后')+btn('frontend-startup','查看启动步骤','primary'));
+  welcomeShown=true;
+  try{localStorage.setItem(key,'true')}catch{}
+ }
+ function open(){
+  plan=null;
+  const items=candidates().map(id=>{
+   const x=record(id),example=frontendExamples[id];
+   const facts=[['渠道',example.channel]];
+   if(x.installed)facts.push(['已安装版本',example.version],['架构',example.arch],['安装位置',example.path]);
+   if(id==='fcitx'||id==='ibus')facts.push(['输入法框架',id==='fcitx'?'Fcitx5 · 已检测到（示例）':'IBus · 待核对']);
+   const action=pending.has(id)?btn('frontend-pending','继续复检','',id):btn('frontend-preview',x.installed?'查看卸载计划':'查看安装计划','',id);
+   return `<section class="res-section"><div class="line"><b class="grow">${esc(names[id][0])}</b><span role="status">${x.installed?'已检测到安装':'未检测到安装'}</span></div><p>${esc(x.status)}</p>${pairs(facts)}<div class="line">${action}</div></section>`;
+  }).join('');
+  dialog('管理安装',`<div class="pad"><p><b>${names[env.id][2]} · 当前系统</b></p><p class="muted">安装记录、计划和复检均为交互示例。</p>${items}${btn('frontend-empty','模拟未安装环境','quiet')}<p class="muted">卸载前核对用户配置、个人词库和备份的保留范围。</p></div>`,btn('close','关闭'));
+ }
+ function preview(id){
+  if(!candidates().includes(id))return;
+  const x=record(id),remove=x.installed,example=frontendExamples[id];
+  plan={id,remove};
+  const title=(remove?'卸载':'安装')+' · '+names[id][0],manual=remove&&host()==='mac';
+  const tool=remove?(host()==='linux'?'发行版软件包管理器':host()==='win'?'系统注册的卸载程序':'按安装来源提供卸载指引（PKG）'):example.channel;
+  const facts=[['目标前端',names[id][0]],['平台与架构',names[id][2]+' · '+example.arch],['版本',example.version],['来源与归属',example.channel],['安装位置',remove?example.path:'由对应安装器或软件包确定'],['依赖',example.dependency],['执行渠道',tool],['授权','由系统工具按需请求'],['配置与学习数据','保留在本机，备份另行管理']];
+  dialog(title,`<div class="pad"><p class="muted">操作计划示例</p>${pairs(facts)}<p>${remove?'卸载会影响当前输入法的可用性，请先切换到其他可用输入法。':'安装完成后需要在系统输入法设置中启用，并重新扫描安装实例。'}</p>${host()==='linux'?'<p>预览实际软件包及依赖变化。若包管理器计划连带移除其他桌面组件，应先处理依赖。</p>':''}${remove&&count()?'<p class="warn">当前目标有未应用草稿。应用或撤销草稿后再准备卸载。</p>':''}</div>`,btn('frontend-back','返回')+btn('frontend-handoff',remove?(manual?'查看卸载指引并复检':'确认并交给系统卸载'):'交给系统安装',remove?'danger':'primary','',env.busy||remove&&count()?'disabled':''));
+ }
+ function startup(){
+  const r=ready(),installation=record(env.id),installed=installation.installed,prepared=prerequisitesReady();
+  const next=!installed?'下一步：安装系统前端':!r.directory?'下一步：核对用户目录':!r.schemeInstalled?'下一步：安装一个输入方案':!r.schemeEnabled?'下一步：保存并启用方案':'前端、目录和方案已就绪';
+  return `<div class="pad"><h2>启动</h2><p role="status">${esc(names[env.id][0])} · ${next}</p>
+  <section class="res-section" id="startup-1" tabindex="-1"><b>1. 安装系统前端</b><p role="status">${installed?'已检测到安装（示例）':'未检测到安装'} · ${esc(installation.status)}</p>${btn('frontend-manage','管理安装')}</section>
+  <section class="res-section" id="startup-2" tabindex="-1"><b>2. 配置目录与输入方案</b>${pairs([['用户目录',r.directory?'已复检可读写（示例）':'权限待检查'],['方案安装',r.schemeInstalled?'明月拼音已安装（示例）':'尚未复检'],['方案启用',r.schemeEnabled?'明月拼音已保存启用（示例）':'尚未确认启用至少一个方案']])}<div class="line res-actions">${btn('frontend-directory','检查目录（示例）','', '',!installed?'disabled':'')}${btn('frontend-schemes','管理方案','', '',r.directory?'':'disabled')}${btn('frontend-scheme-installed','复检方案已安装（示例）','', '',r.directory?'':'disabled')}${btn('frontend-scheme-enabled','确认已保存启用方案（示例）','', '',!r.schemeInstalled?'disabled':'')}</div></section>
+  <section class="res-section" id="startup-3" tabindex="-1"><b>3. 添加并启用系统输入源</b><p>${r.input?'用户已确认启用 · 当前活动输入源待核对':'待设置 · 实际输入时需要启用前端'}</p>${btn('frontend-input','我已在系统设置启用','', '',installed?'':'disabled')}</section>
+  <section class="res-section" id="startup-4" tabindex="-1"><b>4. 重新部署并试打</b><p role="status">${r.deploy==='checked'?'本次编译产物已核对（示例）':r.deploy==='requested'?'部署请求已受理（示例） · 编译结果待确认':prepared?'尚未请求部署，可直接试打已有配置':'前端、目录和方案就绪后可部署'}</p><p>${r.tested?'用户已确认试打':'请切到目标输入源，在底部测试框输入并观察候选窗。'}</p><div class="line res-actions">${btn('frontend-deploy','请求部署（示例）','', '',!prepared||r.deploy==='requested'?'disabled':'')}${btn('frontend-verify','核对本次产物（示例）','', '',r.deploy!=='requested'?'disabled':'')}${btn('frontend-test','进入测试框')}${btn('frontend-tested','我已确认试打','', '',installed?'':'disabled')}</div></section>
+  <div class="line res-actions">${btn('frontend-exit','进入工作台','primary')}${btn('frontend-cold-start','模拟冷启动','quiet')}</div></div>`;
+ }
+ function handoff(p){
+   dialog(p.remove?'等待卸载结果':'等待安装结果',`<div class="pad"><b>${esc(names[p.id][0])} · ${p.remove?'卸载':'安装'}</b><p>${p.remove&&p.id==='mac'?'按 PKG 来源核对手动卸载步骤。先切换其他输入源并备份用户配置及学习词库，完成手动操作后复检。':'已交给系统工具（示例）。操作结束后重新检查安装记录。'}</p><label>模拟系统工具结果<select class="input full" id="frontend-result"><option value="changed">${p.remove?'已移除选定应用或软件包':'已安装应用或软件包'}</option><option value="unchanged">已取消授权或未完成操作</option><option value="unknown">暂时无法检查</option><option value="restart">等待注销或重启</option></select></label><p>安装成功与输入源已启用分别核对。</p></div>`,btn('close','稍后检查')+btn('frontend-refresh','重新检查','primary',p.id));
+ }
+ function handle(act,id){
+  if(act==='frontend-startup'||act==='frontend-cold-start'){closeDialog();ui.view='app';ui.startup=act==='frontend-startup';ui.startupPage=id==='versions'?'versions':'steps';ui.open=false;render();$('#canvas').scrollTop=0;$('#canvas').focus();if(!ui.startup)welcome();return}
+  if(act==='frontend-page'){ui.startupPage=id;render();$('#canvas').scrollTop=0;$(`#nav [data-id="${id}"]`).focus();return}
+  if(act==='frontend-step'){const step=$('#startup-'+id);step?.scrollIntoView({block:'start'});step?.focus({preventScroll:true});return}
+  if(act==='frontend-exit'){ui.startup=false;render();return}
+  if(act==='frontend-directory'){ready().directory=record(env.id).installed;render();return}
+  if(act==='frontend-schemes'){ui.startup=false;return navigate('schemas','catalog')}
+  if(act==='frontend-scheme-installed'){ready().schemeInstalled=true;render();return}
+  if(act==='frontend-scheme-enabled'){if(!ready().schemeInstalled)return;ready().schemeEnabled=true;render();return}
+  if(act==='frontend-input'){ready().input=true;render();return}
+  if(act==='frontend-deploy'){const r=ready();if(!prerequisitesReady()||r.deploy==='requested')return;r.deploy='requested';r.tested=false;render();return}
+  if(act==='frontend-verify'){if(ready().deploy==='requested')ready().deploy='checked';render();return}
+  if(act==='frontend-test'){ui.test=true;renderStatus();$('#test').focus();return}
+  if(act==='frontend-tested'){if(!$('#test').value.trim()){toast('请先在测试框输入并观察候选，再确认试打');$('#test').focus();return}ready().tested=true;render();return}
+
+  if(act==='frontend-manage'||act==='frontend-back')return open();
+  if(act==='frontend-preview')return preview(id);
+  if(act==='frontend-empty'){for(const id of candidates()){pending.delete(id);installations.set(id,{installed:false,status:'未发现安装实例（示例）'});readiness.delete(id)}closeDialog();ui.startup=true;ui.startupPage='steps';render();return}
+  if(act==='frontend-pending'){const p=pending.get(id);if(p)return handoff(p);return}
+  if(act==='frontend-handoff'){
+   if(!plan||env.busy||plan.remove&&count())return;
+   const p=plan;
+   pending.set(p.id,p);plan=null;
+   record(p.id).status=p.remove&&p.id==='mac'?'已打开卸载指引 · 等待手动处理后复检':'已交给系统工具 · 等待复检';
+   return handoff(p);
+  }
+  if(act==='frontend-refresh'){
+   const p=pending.get(id);if(!p)return;
+   const result=$('#frontend-result').value,x=record(p.id);
+   if(result==='changed'){x.installed=!p.remove;x.status=p.remove?'复检已确认应用已移除 · 用户数据保留（示例）':'复检发现安装 · 请在系统设置启用输入源（示例）'}
+   else if(result==='restart')x.status='等待注销或重启 · 返回后重新检查';
+   else x.status=result==='unknown'?'安装结果待确认 · 可再次准备复检':'原安装状态保持 · 系统操作已取消或未完成';
+   if(result==='changed'&&p.remove){const r=readiness.get(p.id);if(r){r.directory=false;r.input=false;r.deploy='unknown';r.tested=false}}
+   if(result==='changed'||result==='unchanged')pending.delete(p.id);
+   logTask('前端应用'+(p.remove?'卸载':'安装'),x.status);render();return open();
+  }
+ }
+ return {open,handle,startup,welcome,isInstalled:id=>record(id).installed};
+})();
+
+function openBackup(){
+ dialog('备份',`<div class="pad"><p>保存与恢复当前输入法的配置。</p><div class="res-stack">${btn('backup','立即备份')}${btn('import','配置导入')}${btn('export','配置导出')}${btn('backup-versions','版本管理与回滚')}</div><p class="muted">回滚默认选择首次写入前的初始版本。学习数据由词库功能管理。</p></div>`,btn('close','关闭'));
 }
 function backup(){
  dialog('立即备份',`<div class="pad"><b>${names[env.id][0]} · 已保存 r${env.revision}</b><p>包含全局、方案和前端的已保存覆盖。不包含草稿、词库文件、学习数据和工具偏好。</p><label>备份说明<input id="backup-name" autofocus class="input full" maxlength="50" placeholder="手动备份"></label></div>`,btn('close','取消')+btn('save-backup','创建备份','primary'));
@@ -3604,7 +3779,7 @@ function componentGuide(){
  ['布局与宿主','工作台从命令栏开始，到测试底栏结束。顶端的设计稿切换、外观对照和离线演示标记仅供评审。正式应用合并窗口标题与命令栏；macOS 保留系统交通灯，Windows/Linux 在右侧呈现窗口控制，只有空白区域可以拖动。',grid(['区域','逻辑尺寸','实现约束'],[
  ['AppWindow','1280 × 820','最小桌面宽度 960；高度不足时列表独立滚动，命令栏和底栏保留。'],
  ['CommandBar','高 40','目标目录 / 已选方案、搜索、草稿过滤、自动部署状态、拆分按钮、检视栏开关。'],
- ['Rail / Category','58 + 188','上方五个业务入口，底部为历史、备份、设置。二级栏只放当前页分类。'],
+ ['Rail / Category','58 + 188','上方依次为「启动」及五个业务入口，底部为历史、备份、同步、设置。二级栏只放当前页分类或引导步骤。'],
  ['SettingsTree','弹性宽度','缩进 20，虚线只表达包含关系。配置行 54 起，长路径与中文自然增高。'],
  ['Inspector','宽 298','补丁预览、字段/资源详情、版本回滚。窗口宽度小于 1120 时按需覆盖在右侧。'],
  ['StatusDock','高 34','左侧状态与任务入口；右侧系统输入框可清空或折叠，不持久化。'],
@@ -3619,7 +3794,8 @@ function componentGuide(){
  ['SplitButton','无草稿时重新部署，有草稿时应用并部署；下拉仅有应用并部署、仅应用更改、仅部署已保存配置。',openExample('common')],
  ['TaskLog','左下角历史查看全部任务或部署日志。底栏查看当前任务，失败可重试。',btn('tasks','查看记录')],
  ['Preferences','左下角设置管理主题、当前目标的自动部署和备份策略。保存偏好不会产生配置草稿。',btn('settings','查看设置')],
- ['AboutPanel','从设置进入关于，核对当前目标的组件版本、来源、项目链接或常用快捷键。返回时保留未保存的偏好。',btn('settings','进入设置')],
+ ['组件版本页','启动二级目录中的独立只读页面。核对当前目标的版本、来源和项目链接。',btn('frontend-startup','查看组件版本','','versions')],
+ ['设置页签','设置打开时显示偏好设置，可直接切换到常用快捷键。切换页签保留未保存偏好。',btn('settings','查看设置')],
  ['VersionList','从左下角备份或右侧版本回滚进入。选择只预览，重新打开时选中固定的初始版本。',openExample('versions')],
  ['ResourcePlan','展示目标、文件、依赖和阻止移除原因。',openExample('plugins')]])],
  ['字段目录','共 357 条来源记录，包含模板、父子字段及资源。按关键字和作用域查找开发依据。定位按钮只显示当前目标实际绑定的示例，横线表示当前未绑定或已合并。正式实现以目标版本、能力检测和实际实例为准。',inventory()]
@@ -3633,6 +3809,9 @@ function flowGuide(){
  '检查原生模块 → 安装资源 → 关联方案 → 部署验证。缺模块时指向兼容版本。',
  '修改每页候选数 → 查看右侧差异 → 点击 ↗ 定位 → 返回。共享一份草稿。',
  '按作用域查看全局配置、当前方案或平台前端，再按类别、名称或路径筛选。展开树，检查来源、未知值与只读节点。'][i],openExample(k)]))],
+ ['启动与前端安装','首次启动提示只展示一次。左侧「启动」按顺序显示前端、目录和已保存启用的方案。系统输入源、部署和试打可稍后完成。',grid(['体验','完成条件','入口'],[
+ ['前端安装与卸载','当前系统渠道生成计划，交给系统处理。收到复检证据后更新安装状态，保留用户数据。','工作台 → 目标选择器 → 管理安装'],
+ ['启动','分别显示目录、方案安装及保存启用状态。系统输入源与试打各自显示当前状态。',btn('frontend-startup','查看启动步骤')]])],
  ['选择取值和写入层','先确定要影响哪些方案，再修改值。仅自定义查看已经写入的覆盖，顶部仅草稿查看这次尚未应用的变更。',grid(['任务','交互与边界','体验'],[
  ['查清取值','点击字段名称，查看所有中文选项、实际写入值与效果。组件规范的字段目录也能按原值搜索。',openExample('speller/auto_clear')],
  ['调整候选数','点击当前方案或全局默认，查看对应文件及覆盖关系。两层均可留下草稿。',openExample('menu/page_size')],
@@ -3642,15 +3821,15 @@ function flowGuide(){
  ['候选窗布局与配色','在隔离鼠须管样本选择日间或夜间主题、排列与文字方向。主题字段优先于全局样式。背景色接受 0xBBGGRR 或 0xAABBGGRR，预览显示通道和透明度。完成后在前端作用域生成草稿。',openExample('style/color_scheme')],
  ['撤销与重做','使用列表上方箭头或 Ctrl / ⌘ + Z，重做加 Shift。输入框和局部编辑优先处理本地撤销。应用后用版本回滚。',openExample('common')]])],
 
- ['全局工具','三个入口固定在一级导航底部，切换业务页面时位置不变。二级栏只显示本页分类。',grid(['入口','用途'],[
+ ['全局工具','四个入口固定在一级导航底部，切换业务页面时位置不变。二级栏只显示本页分类。',grid(['入口','用途'],[
  ['历史','查看当前目标的全部任务和部署日志。失败后重试已保存修订，冲突时先重读对比。底栏状态聚焦当前部署。'],
- ['备份','立即备份、配置导入、配置导出、版本管理与回滚。与右侧版本回滚共用版本列表。'],
- ['设置','主题对整个应用生效。自动部署和备份策略按管理目标保存。关于集中展示版本与常用快捷键，查看时保留未保存的偏好。']])],
- ['关于与常用快捷键','从左下角设置进入“关于松烟墨”。组件版本来自当前管理目标，所有数值均为演示，离线打开时不访问网络。',grid(['入口','行为与边界'],[
- ['组件版本','前端与引擎、原生插件、配方工具、脚本与模型分开列出。无法确定版本时注明原因。点击项目链接后才打开外部浏览器。'],
- ['重新读取与复制','重新读取本轮示例，正式版只读探测本机。复制仅含组件名称和版本状态，排除路径、绑定内容和用户数据。'],
- ['常用快捷键','工具按键按平台显示，输入法绑定来自上次确认的部署快照。草稿和未部署的保存值不参加。目标状态无法确认时提供说明。'],
- ['返回设置','返回按钮、关闭关于及 Esc 都回到原设置表单。未保存的偏好仍保留，保存设置才会应用。']])],
+ ['备份','提供立即备份、配置导入导出与版本管理。回滚默认选择首次写入前的初始版本。'],
+ ['同步','管理同步文件夹或 HTTPS WebDAV、数据范围、差异与冲突预览。词库页可定位同一同步窗口中的选定词典。'],
+ ['设置','主题对整个应用生效。自动部署和备份策略按管理目标保存。直接切换常用快捷键页签时保留未保存的偏好。']])],
+ ['组件版本与常用快捷键','启动页查看当前目标的组件版本，设置中直接查看常用快捷键。组件版本和绑定状态均为离线演示。',grid(['入口','行为与边界','体验'],[
+ ['启动 → 组件版本','前端与引擎、原生插件、配方工具、脚本与模型分组。项目链接按需打开，重新读取和复制版本信息在页面上方。',btn('frontend-startup','查看组件版本','','versions')],
+ ['设置 → 常用快捷键','工具按键按平台显示，输入法绑定来自上次确认的部署快照。目标状态无法确认时提供说明。',btn('settings','查看常用快捷键','','shortcuts')],
+ ['偏好设置','页签切换保留临时偏好，保存设置后才应用，关闭或取消后丢弃临时偏好。',btn('settings','查看偏好设置')]])],
  ['保存与生效','演示初始值：鼠须管 / 明月拼音，包含候选数与字号两项未应用的修改。切换右上角目标可体验空草稿、非 YAML 存储和 IBus 手动部署。',grid(['动作','状态迁移与边界'],[
  ['字段提交','单值确认或结构编辑完成 → 内存草稿。绑定目标、作用域、方案、实例与真实路径；不同投影不重复计数。'],
  ['仅应用更改','隔离验证 → 复核外部变更 → 备份 → 写入 → 待部署。有效值仍是上次核对结果。'],
@@ -3724,7 +3903,6 @@ function popup(b,items){
  }else m.style.top=(r.bottom+m.offsetHeight+8>innerHeight?Math.max(6,r.top-m.offsetHeight-4):r.bottom+4)+'px';
  m.querySelector('button:not(:disabled)')?.focus();
 }
-const management=()=>[['backup','立即备份','','archive'],['import','配置导入','','download','',!!env.busy],['export','配置导出','','upload'],['versions','版本管理与回滚','','history']];
 function validateNumber(f,raw){
  if(raw.trim()===''||!Number.isFinite(Number(raw)))return '请输入有效数字。';
  if((f.type==='integer'||f.options?.[2]===1)&&!Number.isInteger(Number(raw)))return '请输入整数。';
@@ -3764,17 +3942,20 @@ function execute(act,b){
  const id=b.dataset.id,k=ui.selected, f=field(id);
  if(act==='page'){directory.page+=Number(id);$('#records').innerHTML=records();$('#catalog-search').scrollIntoView({block:'start'});return}
  if(Editors.active()&&!$('#modal').open&&!['theme','toggle-test','clear-test','tasks','current-task','history-mode','close','view'].includes(act)&&editingGuard())return;
- if(act.startsWith('ab-'))return About.handle(act,id);
+ if(act.startsWith('sync-'))return Sync.handle(act,id);
+ if(act.startsWith('frontend-'))return FrontendInstall.handle(act,id);
  if(act.startsWith('res-'))return Resources.handle(act,b);
  const current=names[env.id];
  switch(act){
+ case 'component-refresh':return TargetInfo.reread();
+ case 'component-copy':return copyText(TargetInfo.summary());
  case 'theme':ui.theme=id;theme();header();if(ui.view!=='app')guide();return;
  case 'view':ui.view=id;render();return;
- case 'targets':return popup(b,Object.entries(names).map(([key,[name,,os,,dir]])=>['target',os+' · '+name,key,key===env.id?'check':'',dir+' · librime 1.11.2']));
+ case 'targets':return popup(b,[...Object.entries(names).map(([key,[name,,os,,dir]])=>['target',os+' · '+name,key,key===env.id?'check':'',dir+' · librime 1.11.2']),null,['frontend-manage','管理安装','','gear','安装、卸载与重新检查'],['frontend-startup','启动','','check','安装、方案、系统输入源及部署']]);
  case 'target':return chooseTarget(id);
  case 'schema':return popup(b,Resources.schemas().map(s=>['pick-schema',s.name,s.id,s.id===env.schema?'check':'',s.id]));
  case 'pick-schema':env.schema=id;ui.back=null;ui.selected='menu/page_size';break;
- case 'tab':return navigate(id);
+ case 'tab':ui.startup=false;return navigate(id);
  case 'sub':
    if(ui.tab==='all'&&(ui.scope||ui.custom)){
      ui.sub=id;ui.q='';ui.dirty=false;ui.back=null;ui.fold.clear();ui.allFold=false;
@@ -3839,14 +4020,16 @@ function execute(act,b){
  case 'copy':return copyText(b.closest('.patch').querySelector('.patch-lines').innerText);
  case 'clear-test':$('#test').value='';$('#test').focus();return;
  case 'toggle-test':ui.test=!ui.test;renderStatus();if(ui.test)$('#test').focus();return;
- case 'manage':return popup(b,management());
+ case 'manage':return openBackup();
+ case 'backup-versions':closeDialog();return showPanel('versions');
+ case 'sync':return Sync.open(null);
  case 'more':return popup(b,[
    ['both','应用并部署','','check','含 '+count()+' 项草稿',!count()||!!env.busy],
    ['apply','仅应用更改','','file','',!count()||!!env.busy],
    ['deploy','仅部署已保存配置','','refresh','保留未应用草稿',!!env.busy]
  ]);
- case 'settings':return preferences();
- case 'about':return About.open();
+ case 'settings':return preferences(id==='shortcuts'?'shortcuts':'preferences');
+ case 'pref-tab':return selectPreferences(id);
  case 'pref-toggle':b.setAttribute('aria-checked',String(b.getAttribute('aria-checked')!=='true'));return;
  case 'save-prefs':return savePreferences();
  case 'current-task':return tasks('current');
@@ -3942,6 +4125,11 @@ document.addEventListener('compositionend',e=>{composing=false;if(e.target.id===
 document.addEventListener('keydown',e=>{
  if(composing||e.isComposing||e.keyCode===229)return;
  const k=e.key,el=e.target;
+ if(el.matches('#pref-tabs [role="tab"]')&&['ArrowLeft','ArrowRight','Home','End'].includes(k)){
+   e.preventDefault();
+   const id=k==='Home'?'preferences':k==='End'?'shortcuts':el.dataset.id==='preferences'?'shortcuts':'preferences';
+   selectPreferences(id);return;
+ }
  if($('#modal').open)return;
  if(!$('#menu').hidden){
    if(k==='Escape'||k==='Tab')hideMenu(true);
@@ -3981,6 +4169,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(ui.
 
 env=targets.mac=createTarget('mac');
 render();
+FrontendInstall.welcome();
 </script>
 </body>
 </html>

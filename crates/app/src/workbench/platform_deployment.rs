@@ -186,6 +186,7 @@ pub(super) fn run(
         };
         if !State::available(&target)
             || state.targets.loading
+            || state.removal_in_progress()
             || state.platform_deployment.busy
             || !matches!(action, 2 | 3)
         {

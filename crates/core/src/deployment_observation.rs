@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{Read, Seek, SeekFrom},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant, SystemTime},
 };
@@ -61,13 +61,7 @@ fn matching_process(lines: &str, executable: &Path) -> bool {
     candidates.as_slice() == [executable]
 }
 
-/// 只核对当前用户是否正在运行精确的鼠须管映像，不推断模块或引擎版本。
-pub fn squirrel_running(target: &Target) -> Result<bool, String> {
-    if target.frontend != Frontend::Squirrel || !cfg!(target_os = "macos") {
-        return Err("此平台尚无已验证的运行实例查询".into());
-    }
-    let executable = fs::canonicalize(target.installation.join("Contents/MacOS/Squirrel"))
-        .map_err(|_| "所选鼠须管程序不可访问")?;
+pub(crate) fn macos_account() -> Result<(String, PathBuf), String> {
     let uid = query("/usr/bin/id", &["-u"])?;
     let uid = uid.trim();
     if uid.is_empty() || !uid.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -85,12 +79,23 @@ pub fn squirrel_running(target: &Target) -> Result<bool, String> {
     if homes.next().is_some() {
         return Err("当前账号有多个主目录记录".into());
     }
+    Ok((uid.into(), home.into()))
+}
+
+/// 只核对当前用户是否正在运行精确的鼠须管映像，不推断模块或引擎版本。
+pub fn squirrel_running(target: &Target) -> Result<bool, String> {
+    if target.frontend != Frontend::Squirrel || !cfg!(target_os = "macos") {
+        return Err("此平台尚无已验证的运行实例查询".into());
+    }
+    let executable = fs::canonicalize(target.installation.join("Contents/MacOS/Squirrel"))
+        .map_err(|_| "所选鼠须管程序不可访问")?;
+    let (uid, home) = macos_account()?;
     let actual_user =
         fs::canonicalize(home.join("Library/Rime")).map_err(|_| "无法核对鼠须管用户目录")?;
     if fs::canonicalize(&target.user_dir).map_err(|_| "目标目录不可访问")? != actual_user {
         return Err("所选目录与鼠须管的当前用户目录不符".into());
     }
-    let processes = query("/bin/ps", &["-U", uid, "-ww", "-o", "comm="])?;
+    let processes = query("/bin/ps", &["-U", &uid, "-ww", "-o", "comm="])?;
     Ok(matching_process(&processes, &executable))
 }
 
@@ -257,6 +262,17 @@ mod tests {
     use super::*;
     use crate::config_store::Store;
 
+    fn write_artifact(path: &Path, yaml: &str, modified: SystemTime) {
+        fs::write(path, yaml).unwrap();
+        // 文件系统的时钟粒度可能比 SystemTime::now 粗，显式约定夹具的时间顺序。
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+
     #[test]
     fn process_identity_requires_exact_executable_path() {
         let path = Path::new("/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel");
@@ -293,20 +309,24 @@ mod tests {
         assert_eq!(observation.observe(&target).unwrap(), Observation::Pending);
         fs::create_dir(user.join("build")).unwrap();
         let output = user.join("build/probe.schema.yaml");
-        fs::write(
+        let matching = "schema:\n  schema_id: probe\nmenu:\n  page_size: 7\n";
+        let fresh = observation.started + Duration::from_secs(2);
+        write_artifact(
             &output,
-            "schema:\n  schema_id: probe\nmenu:\n  page_size: 7\n",
-        )
-        .unwrap();
+            matching,
+            observation.started - Duration::from_secs(2),
+        );
+        assert_eq!(observation.observe(&target).unwrap(), Observation::Pending);
+        write_artifact(&output, matching, fresh);
         assert_eq!(
             observation.observe(&target).unwrap(),
             Observation::CompatibleArtifact
         );
-        fs::write(
+        write_artifact(
             &output,
             "schema:\n  schema_id: probe\nmenu:\n  page_size: 8\n",
-        )
-        .unwrap();
+            fresh,
+        );
         assert_eq!(
             observation.observe(&target).unwrap(),
             Observation::IncompatibleArtifact
@@ -337,11 +357,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(observation.observe(&target).unwrap(), Observation::Pending);
-        fs::write(
-            user.join("build/squirrel.yaml"),
+        write_artifact(
+            &user.join("build/squirrel.yaml"),
             "style:\n  candidate_list_layout: linear\n",
-        )
-        .unwrap();
+            observation.started + Duration::from_secs(2),
+        );
         assert_eq!(
             observation.observe(&target).unwrap(),
             Observation::CompatibleArtifact
@@ -377,20 +397,14 @@ mod tests {
             )
             .unwrap();
             assert_eq!(observation.observe(&target).unwrap(), Observation::Pending);
-            fs::write(
-                user.join("build").join(filename),
-                "style:\n  font_point: 16\n",
-            )
-            .unwrap();
+            let output = user.join("build").join(filename);
+            let fresh = observation.started + Duration::from_secs(2);
+            write_artifact(&output, "style:\n  font_point: 16\n", fresh);
             assert_eq!(
                 observation.observe(&target).unwrap(),
                 Observation::CompatibleArtifact
             );
-            fs::write(
-                user.join("build").join(filename),
-                "style:\n  font_point: 20\n",
-            )
-            .unwrap();
+            write_artifact(&output, "style:\n  font_point: 20\n", fresh);
             assert_eq!(
                 observation.observe(&target).unwrap(),
                 Observation::IncompatibleArtifact

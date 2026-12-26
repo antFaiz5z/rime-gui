@@ -16,6 +16,8 @@ export component TargetPicker inherits Rectangle {
     in property <bool> busy;
     callback selected(int);
     callback refresh();
+    callback manage();
+    callback startup();
     callback cancelled();
     public function focus-entry() { refresh-button.focus(); }
     min-height: 320px;
@@ -38,6 +40,11 @@ export component TargetPicker inherits Rectangle {
                 label: root.busy ? "正在检测…" : "重新检测";
                 active: !root.busy;
                 clicked => { root.refresh(); }
+            }
+            WorkbenchButton {
+                label: "管理安装";
+                active: !root.busy;
+                clicked => { root.manage(); }
             }
         }
         if root.scan-status != "" : Text {
@@ -103,6 +110,11 @@ export component TargetPicker inherits Rectangle {
         }
         HorizontalLayout {
             alignment: end;
+            spacing: 8px;
+            WorkbenchButton {
+                label: "查看启动步骤";
+                clicked => { root.startup(); }
+            }
             WorkbenchButton {
                 label: "关闭";
                 clicked => { root.cancelled(); }

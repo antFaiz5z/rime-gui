@@ -78,11 +78,11 @@ fn check_keyboard_routing(window: &WorkbenchWindow) {
 
     click(window, 28.0, height - 62.0);
     assert!(window.get_dialog_open(), "设置入口应打开弹窗");
-    click(window, width / 2.0 + 193.0, height / 2.0 + 126.0);
+    window.invoke_save_preferences();
     assert!(!window.get_dialog_open(), "设置保存应关闭弹窗");
     key(window, Key::Return);
     assert!(window.get_dialog_open(), "关闭设置后焦点应返回原入口");
-    click(window, width / 2.0 + 193.0, height / 2.0 + 126.0);
+    window.invoke_save_preferences();
     assert!(!window.get_dialog_open());
     println!("Native synthetic keys reached the test field and returned focus to Settings");
 }
@@ -332,34 +332,71 @@ fn check_resource_dialogs(window: &WorkbenchWindow, directory: &std::path::Path)
     println!("Native phrase and dictionary previews, export and cancel passed");
 }
 
-fn check_about_roundtrip(window: &WorkbenchWindow, directory: &std::path::Path) {
+fn check_startup_and_preferences(window: &WorkbenchWindow, directory: &std::path::Path) {
     let physical = window.window().size();
-    let scale = window.window().scale_factor();
-    let width = physical.width as f32 / scale;
-    let height = physical.height as f32 / scale;
-    let left = width / 2.0 - 250.0;
-    let top = height / 2.0 - 160.0;
+    let height = physical.height as f32 / window.window().scale_factor();
     let theme = window.get_theme_preference();
+    let original_preview = window.get_preview_text();
     click(window, 28.0, height - 62.0);
-    click(window, left + 110.0, top + 80.0);
-    key(window, Key::UpArrow);
-    key(window, Key::Return);
-    let draft = window.get_settings_theme_draft();
-    // 设置中的主题暂存，以及跳到关于后返回的路径都走实际控件。
-    click(window, left + 110.0, top + 180.0);
-    assert!(window.get_about_open(), "关于松烟墨应打开");
-    assert!(window.get_about_components().row_count() > 5);
-    assert!(window.get_about_input_shortcuts().contains("生效待确认"));
-    save_snapshot(window, directory.join("layout-about.ppm"));
-    key(window, Key::Escape);
-    assert!(
-        !window.get_about_open() && window.get_dialog_open(),
-        "Esc 返回设置"
-    );
+    assert!(window.get_dialog_open(), "设置入口应打开偏好页");
+    assert_eq!(window.get_settings_tab_index(), 0);
+    let draft = (theme + 1) % 3;
+    window.invoke_choose_theme_draft(draft);
+    window.invoke_select_settings_tab(1);
+    assert_eq!(window.get_settings_tab_index(), 1);
     assert_eq!(window.get_settings_theme_draft(), draft);
-    click(window, 28.0, 65.0);
+    assert!(window.get_about_input_shortcuts().contains("生效待确认"));
+    window.invoke_save_preferences();
+    assert!(window.get_dialog_open(), "快捷键页不能提交未保存偏好");
     assert_eq!(window.get_theme_preference(), theme);
-    println!("Native About, pending shortcut evidence and settings roundtrip passed");
+    save_snapshot(window, directory.join("layout-settings-shortcuts.ppm"));
+    window.invoke_select_settings_tab(0);
+    assert_eq!(
+        window.get_settings_theme_draft(),
+        draft,
+        "页签往返保留偏好草稿"
+    );
+    key(window, Key::Escape);
+    assert!(!window.get_dialog_open(), "Esc 关闭整个设置窗口");
+    assert_eq!(window.get_theme_preference(), theme, "取消后保留已应用主题");
+    click(window, 28.0, height - 62.0);
+    assert_eq!(
+        window.get_settings_theme_draft(),
+        theme,
+        "重新打开丢弃上次偏好草稿"
+    );
+    window.invoke_choose_theme_draft(draft);
+    window.invoke_show_startup_versions();
+    assert!(!window.get_dialog_open());
+    assert!(
+        window.get_startup_versions_visible(),
+        "组件版本应进入启动画布"
+    );
+    assert!(window.get_about_components().row_count() > 5);
+    assert!(
+        window
+            .get_about_components()
+            .iter()
+            .any(|row| row.group == "前端与引擎")
+    );
+    assert_eq!(
+        window.get_theme_preference(),
+        theme,
+        "查看版本时保留已应用主题"
+    );
+    assert_eq!(
+        window.get_preview_text(),
+        original_preview,
+        "版本刷新保留配置草稿"
+    );
+    save_snapshot(window, directory.join("layout-startup-versions.ppm"));
+    window.set_startup_open(false);
+    click(window, 28.0, height - 62.0);
+    assert_eq!(window.get_settings_theme_draft(), theme);
+    key(window, Key::Escape);
+    println!(
+        "Native settings tabs retained drafts, cancellation discarded preferences, and Startup versions preserved configuration"
+    );
 }
 
 fn check_guided_settings(window: &WorkbenchWindow, directory: &std::path::Path) {
@@ -721,7 +758,7 @@ fn main() {
                 check_catalog_navigation(&window);
                 check_recovery_preview(&window);
                 check_resource_dialogs(&window, &directory);
-                check_about_roundtrip(&window, &directory);
+                check_startup_and_preferences(&window, &directory);
                 if check_guided { check_guided_settings(&window, &directory); }
                 if check_auto {
                     assert!(!window.get_auto_enabled());

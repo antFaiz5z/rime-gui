@@ -31,7 +31,7 @@ pub struct Target {
     pub runtime_confirmed: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Host {
     MacOS,
     Windows,
