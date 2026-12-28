@@ -33,7 +33,7 @@
 | 数据 | 当前源码中的位置或依据 | 安装与默认卸载约束 |
 | --- | --- | --- |
 | 应用首次提示和前端移除复检记录 | macOS `~/Library/Application Support/rime-gui`；Windows `%LOCALAPPDATA%\rime-gui`；Linux `$XDG_STATE_HOME/rime-gui`，未设置时 `~/.local/state/rime-gui`。根路径须为绝对路径。 | 状态包括 `startup-shown` 和 `frontend-removals`；不随程序目录删除，不在升级时重建以掩盖未知操作。 |
-| 鼠须管真实配置会话的版本与恢复记录 | `~/Library/Application Support/rime-gui/targets` 下按目标隔离。当前 `live.rs` 的状态根为该 macOS 专用路径，不能推断 Windows/Linux 已有等价真实编辑闭环。 | 含事务和配置快照。恢复记录不应被当成缓存清除；原生验收继续由 M5 补足。 |
+| 真实配置会话的版本与恢复记录 | `live.rs` 复用平台应用资料档下的 `targets`：macOS `~/Library/Application Support/rime-gui/targets`，Linux `$XDG_STATE_HOME/rime-gui/targets`（缺省 `~/.local/state/rime-gui/targets`）。已接入鼠须管和 IBus 的限定字段，Windows 编辑仍待实现。 | 含事务和配置快照。恢复记录不应被当成缓存清除；各前端原生验收继续由 M5 补足。 |
 | 输入法用户资料 | 鼠须管通常为 `~/Library/Rime`；小狼毫缺省 `%APPDATA%\Rime`，自定义目录按登记；Fcitx5 通常为 `$XDG_DATA_HOME/fcitx5/rime`；IBus 当前发现层使用 `~/.config/ibus/rime`，发行版覆盖与运行态待核对。均以发现层选定实例为准。 | 包格式不能改变资料归属。配置、学习库、同步空间、手改文件和第三方资源都受保护；非缺省目录、共享目录及符号链接单独核验。 |
 | 合成样本、下载及试编译副本 | 临时目录与测试专用工作副本；资源包的已安装目标和清单独立。 | 只清理本轮创建的临时文件，绝不通过通配符清空用户目录、下载目录或恢复记录。 |
 

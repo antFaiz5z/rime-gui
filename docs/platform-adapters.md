@@ -94,6 +94,14 @@ Linux 工作台已接入显式部署。适配器冻结当前会话总线地址�
 
 工作台的「手动部署」记录目标、配置来源和编译产物基线，再提示从 IBus-Rime 菜单重新部署。如果用户补丁显式设置了布尔值 `style/inline_preedit`，可通过「核对编译产物」检查新产物中的值。观察期间源配置发生变化会要求重新准备。找到相容产物时，运行态继续待确认。[IBus-Rime 1.5.0 设置](https://github.com/rime/ibus-rime/blob/1.5.0/rime_settings.c#L47-L86)、[原生菜单部署](https://github.com/rime/ibus-rime/blob/1.5.0/rime_engine.c#L531-L540)
 
+Linux 工作台增加 `style/inline_preedit` 的真实编辑入口，写入文件为 `ibus_rime.custom.yaml`。读取优先采用所选用户目录的 `ibus_rime.yaml`，否则采用该目标已发现的共享目录；IBus 自身的共享路径由构建时 `RIME_DATA_DIR` 决定，常见路径不能单独证明当前会话加载了这份来源。[IBus 共享目录定义](https://github.com/rime/ibus-rime/blob/d525f18b45123869af0055cc8402d459ebdbb9e3/CMakeLists.txt#L30-L34)
+
+编辑前使用 `/usr/bin/rime_deployer` 在独立工作目录试编译包含 `ibus_rime:/style` 的合成方案。检查本次新产物中的布尔值与显式修改一致，恢复继承时与没有该补丁的结果一致；缺工具、没有可核对的配置源、不可安全映射的值、`__patch` 导致 custom 未生效或试编译失败时保持原文件。工具身份只用于试编译绑定，不填入 IBus 运行引擎版本；版本页继续等待独立的目标证据。[librime 编译入口](https://github.com/rime/librime/blob/295cb2ab68f89ee9d3237c7d4b8033bda3f3b635/tools/rime_deployer.cc#L62-L77) · [custom 自动补丁与显式 patch](https://github.com/rime/librime/blob/295cb2ab68f89ee9d3237c7d4b8033bda3f3b635/src/rime/config/auto_patch_config_plugin.cc#L17-L34)
+
+开关、恢复继承、撤销和重做共用同一份内存草稿，只有保存动作通过 `Store` 事务写入，保留未知键和注释，记录初始快照。备份回滚先检查工具外修改；配置包只迁移已支持的显式布尔覆盖，默认保留本地冲突。预览绑定安装实例、用户目录、工具和来源摘要，目标切换或来源变化后不能沿用旧结果。IBus 工作台在 Linux 的 `$XDG_STATE_HOME/rime-gui/targets`（缺省 `~/.local/state/rime-gui/targets`）保存恢复记录。
+
+「仅保存」保留等待部署状态；「保存并部署」保存后记录本次产物基线并给出菜单操作指引。「重新部署」和「核对编译产物」也复用该实例的观察记录。新编译产物相容只证明文件结果，实际中文预编辑与会话是否加载仍需用户在 IBus 中验证。Fcitx5 的 `conf/rime.conf` 属于框架配置，不复用此 YAML 叶编辑接口。
+
 采用 librime 默认构建目录时，小狼毫和 IBus 的前端产物分别为 `build/weasel.yaml` 和 `build/ibus_rime.yaml`。适配器可观察其中的预期有效值，运行态仍需对应会话证据。覆盖 `staging_dir` 的发行版需要另行校验。[librime 默认目录](https://github.com/rime/librime/blob/1.16.0/src/rime/setup.cc#L58-L65)、[IBus 初始化与部署](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_main.c#L23-L49)
 
 ## 有效配置与完成判定
@@ -132,7 +140,7 @@ Squirrel 原生引擎不能以下载到用户 Rime 目录的方式任意替换�
 
 ## 未验证事项与验收基线
 
-本轮在 macOS 用所选安装包的工具验证配置读取、修改与隔离恢复。鼠须管真实运行态、Windows 和 Linux 联调、首次支持版本、发行版补丁、D-Bus 完成观察、IBus 菜单生效检查及沙盒授权仍待验证。
+鼠须管已在 macOS 用所选安装包工具验证配置读取、修改与隔离恢复。IBus 增加单字段试编译、事务保存和恢复接口，实际菜单生效与原生输入仍待 Linux 会话验证。鼠须管真实运行态、Windows 和 Linux 联调、首次支持版本、发行版补丁、D-Bus 完成观察及沙盒授权仍待验证。
 
 组件版本页另行验收目标切换、版本未知、刷新失败、包版本与运行态版本不同、模块无独立版本、草稿按键未显示及生效待确认提示。
 

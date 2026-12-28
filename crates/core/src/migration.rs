@@ -243,7 +243,9 @@ pub(crate) fn frontend_overlay_value(
     key: &str,
 ) -> Result<Option<ConfigValue>, PackageError> {
     let (source_frontend, overlays) = decode_package(payload)?;
-    if source_frontend != frontend || frontend.yaml_override() != Some(filename) {
+    let supported = frontend.yaml_override() == Some(filename)
+        || (frontend == Frontend::IBus && filename == "ibus_rime.custom.yaml");
+    if source_frontend != frontend || !supported {
         return Ok(None);
     }
     Ok(overlays

@@ -206,6 +206,9 @@ impl Workbench {
     pub fn sample_mode(&self) -> bool {
         self.sample.is_some() || self.busy
     }
+    fn frontend_tasks_busy(&self) -> bool {
+        self.live.busy || self.platform_deployment.busy()
+    }
     fn clear_selection(&mut self) {
         if self.busy
             || self.live.busy
@@ -706,12 +709,12 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         if state.sample_mode() {
             "隔离工作区，使用合成配置"
         } else if state.live.ready() {
-            "鼠须管的前端设置可在候选窗外观或全部配置查看。"
+            "所选前端设置可在常用配置或全部配置查看。"
         } else if state.live.busy
             || state
                 .targets
                 .selected()
-                .is_some_and(|target| target.frontend == Frontend::Squirrel)
+                .is_some_and(|target| live::supported(target.frontend))
         {
             &state.status
         } else if let Some(target) = state.targets.selected() {
@@ -726,7 +729,8 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
     window.set_has_selection(state.sample_mode() || state.directory.is_some());
     window.set_live_recovery_required(state.live.recovery_needed);
     window.set_can_retry(
-        !state.live.busy
+        !state.frontend_tasks_busy()
+            && !state.targets.loading
             && (state.live.recovery_needed
                 || state.live.draft_count() == 0
                     && (state.state() == TargetState::Unavailable
@@ -734,7 +738,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
                             && state
                                 .targets
                                 .selected()
-                                .is_some_and(|target| target.frontend == Frontend::Squirrel))
+                                .is_some_and(|target| live::supported(target.frontend)))
                         || state.sample.as_ref().is_some_and(|sample| {
                             sample.draft.plan.is_none() || sample.recovery_blocked
                         }))),
@@ -764,21 +768,22 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
             && state.recovery.review.is_none()
             && !extensions::blocked_deployment(sample)
     });
-    let platform_deploy = state
-        .targets
-        .selected()
-        .is_some_and(platform_deployment::State::available);
+    let platform_deploy = state.targets.selected().is_some_and(|target| {
+        platform_deployment::State::available(target)
+            && !(target.frontend == Frontend::IBus && state.live.ready())
+    });
     let manual_observation = state
         .targets
         .selected()
         .is_some_and(platform_deployment::State::observation_available);
     window.set_platform_deploy_only(platform_deploy);
     window.set_deploy_enabled(
-        can_apply
-            || !state.targets.loading
-                && !state.removal_in_progress()
-                && (state.live.can_deploy()
-                    || platform_deploy && !state.platform_deployment.busy()),
+        !state.frontend_tasks_busy()
+            && (can_apply
+                || !state.targets.loading
+                    && !state.removal_in_progress()
+                    && (state.live.can_deploy()
+                        || platform_deploy && !state.platform_deployment.busy())),
     );
     window.set_deploy_observation_available(state.live.ready() || manual_observation);
     window.set_can_undo(
@@ -1444,8 +1449,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         move |id| {
-            if !shared.borrow().sample_mode() && id == live::FIELD {
-                live::choose(&weak, &shared, -1);
+            if !shared.borrow().sample_mode() && (id == live::FIELD || id == live::IBUS_FIELD) {
+                if !shared.borrow().targets.loading && shared.borrow().live.accepts_field(&id) {
+                    live::choose(&weak, &shared, -1);
+                }
                 return;
             }
             let mut s = shared.borrow_mut();
@@ -1490,10 +1497,10 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
                 let state = shared.borrow();
                 (
                     state.sample_mode(),
-                    state
-                        .targets
-                        .selected()
-                        .is_some_and(platform_deployment::State::available),
+                    state.targets.selected().is_some_and(|target| {
+                        platform_deployment::State::available(target)
+                            && !(target.frontend == Frontend::IBus && state.live.ready())
+                    }),
                 )
             };
             if !sample {
@@ -1529,6 +1536,12 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_change_bool(move |id, value| {
+            if !shared.borrow().sample_mode() && id == live::IBUS_FIELD {
+                if !shared.borrow().targets.loading && shared.borrow().live.accepts_field(&id) {
+                    live::choose_bool(&weak, &shared, value);
+                }
+                return;
+            }
             let mut state = shared.borrow_mut();
             state.edit(&id, ConfigValue::Bool(value));
             drop(state);
@@ -1539,8 +1552,13 @@ pub fn bind(window: &WorkbenchWindow, state: Rc<RefCell<Workbench>>) {
         let weak = window.as_weak();
         let shared = state.clone();
         window.on_select_option(move |id, value| {
-            if !shared.borrow().sample_mode() && id == live::FIELD {
-                live::choose(&weak, &shared, value);
+            if !shared.borrow().sample_mode() && (id == live::FIELD || id == live::IBUS_FIELD) {
+                if id == live::FIELD
+                    && !shared.borrow().targets.loading
+                    && shared.borrow().live.accepts_field(&id)
+                {
+                    live::choose(&weak, &shared, value);
+                }
                 return;
             }
             let mut state = shared.borrow_mut();

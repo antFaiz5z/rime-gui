@@ -28,6 +28,14 @@ pub(super) struct State {
 }
 
 impl State {
+    #[cfg(test)]
+    pub(super) fn active_for_test() -> Self {
+        Self {
+            busy: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.busy
     }
@@ -187,7 +195,7 @@ pub(super) fn run(
         if !State::available(&target)
             || state.targets.loading
             || state.removal_in_progress()
-            || state.platform_deployment.busy
+            || state.frontend_tasks_busy()
             || !matches!(action, 2 | 3)
         {
             return;
