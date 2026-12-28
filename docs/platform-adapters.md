@@ -72,6 +72,8 @@ Fcitx 路径见 [rimeengine.cpp:287–303](https://github.com/fcitx/fcitx5-rime/
 
 0.17.4 版的部署器初始化时会创建缺失的补丁，所以发现阶段只读注册表、文件与版本元数据。该版日志目录为 `%TEMP%\rime.weasel`。新提交中的 `/dict ...` 子命令须按安装版本验证。[部署入口](https://github.com/rime/weasel/blob/0.17.4/WeaselDeployer/WeaselDeployer.cpp#L59-L84)、[初始化及部署](https://github.com/rime/weasel/blob/0.17.4/WeaselDeployer/Configurator.cpp#L19-L151)、[日志目录](https://github.com/rime/weasel/blob/0.17.4/include/WeaselUtility.h#L33-L44)
 
+工作台仅对通过安装登记和当前用户会话核验的 0.17.4 实例发出部署请求。核对编译产物时，需要同一运行实例、未变化的配置源文件，以及本次出现且包含预期行内预编辑值的 `build/weasel.yaml`。核对结果始终保留运行态待确认，实机验证进度见 [M5 验证记录](validation/m5.md#小狼毫部署入口与跨平台回归)。
+
 ### Fcitx5-rime
 
 优先使用会话 D-Bus 专用配置动作：服务 `org.fcitx.Fcitx5`，对象 `/controller`，接口 `org.fcitx.Fcitx.Controller1.SetConfig`，配置路径 `fcitx://config/addon/rime/deploy`，空配置负载。维护者提供的 qdbus 示例如下；应用适配器已在 Debian VPS 的私有 X11 会话验证，示例本身不是完成证据：

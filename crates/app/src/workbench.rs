@@ -772,11 +772,18 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
         platform_deployment::State::available(target)
             && !(target.frontend == Frontend::IBus && state.live.ready())
     });
-    let manual_observation = state
+    let platform_observation = state
         .targets
         .selected()
         .is_some_and(platform_deployment::State::observation_available);
     window.set_platform_deploy_only(platform_deploy);
+    window.set_platform_deploy_manual(
+        platform_deploy
+            && state
+                .targets
+                .selected()
+                .is_some_and(|target| target.frontend == Frontend::IBus),
+    );
     window.set_deploy_enabled(
         !state.frontend_tasks_busy()
             && (can_apply
@@ -785,7 +792,7 @@ fn render(window: &WorkbenchWindow, state: &Workbench) {
                     && (state.live.can_deploy()
                         || platform_deploy && !state.platform_deployment.busy())),
     );
-    window.set_deploy_observation_available(state.live.ready() || manual_observation);
+    window.set_deploy_observation_available(state.live.ready() || platform_observation);
     window.set_can_undo(
         state.live.can_undo() && !state.targets.loading
             || state.draft().is_some_and(|draft| !draft.undo.is_empty()),

@@ -1,4 +1,4 @@
-//! Linux 前端的显式部署请求及 IBus 手动部署后的只读核对。
+//! 已选前端的显式部署请求和编译产物核对。
 
 use std::{
     cell::RefCell, collections::BTreeMap, path::PathBuf, rc::Rc, sync::mpsc, time::Duration,
@@ -11,13 +11,15 @@ use rime_gui_core::{
     deployment::DeploymentResult,
     deployment_observation::{BuildObservation, Observation},
     fcitx_deploy::{FcitxDeployment, GdbusTransport},
+    frontend_deploy::{NativeDeployment, RequestOutcome, SelectedInstallation},
     frontend_discovery::Target,
     squirrel_settings::state_directory,
 };
 
-use super::{Workbench, WorkbenchWindow, refresh_and_schedule};
+use super::{Workbench, WorkbenchWindow, refresh_and_schedule, startup};
 
-const FILES: [&str; 2] = ["ibus_rime.yaml", "ibus_rime.custom.yaml"];
+const IBUS_FILES: [&str; 2] = ["ibus_rime.yaml", "ibus_rime.custom.yaml"];
+const WEASEL_FILES: [&str; 2] = ["weasel.yaml", "weasel.custom.yaml"];
 const FIELD: &str = "style/inline_preedit";
 
 #[derive(Default)]
@@ -42,10 +44,11 @@ impl State {
 
     pub(super) fn available(target: &Target) -> bool {
         cfg!(target_os = "linux") && matches!(target.frontend, Frontend::Fcitx5 | Frontend::IBus)
+            || cfg!(target_os = "windows") && target.frontend == Frontend::Weasel
     }
 
     pub(super) fn observation_available(target: &Target) -> bool {
-        cfg!(target_os = "linux") && target.frontend == Frontend::IBus
+        Self::available(target) && matches!(target.frontend, Frontend::IBus | Frontend::Weasel)
     }
 
     pub(super) fn clear(&mut self) {
@@ -61,9 +64,15 @@ struct Session {
     installation: PathBuf,
     files: BTreeMap<String, Option<Vec<u8>>>,
     observation: Option<BuildObservation>,
+    weasel_binding: Option<SelectedInstallation>,
 }
 
 fn state_base() -> Result<PathBuf, String> {
+    if cfg!(target_os = "windows") {
+        return startup::app_profile()
+            .map(|root| root.join("targets"))
+            .ok_or_else(|| "无法定位当前用户的状态目录（LOCALAPPDATA）".into());
+    }
     let base = match std::env::var_os("XDG_STATE_HOME") {
         Some(path) => {
             let path = PathBuf::from(path);
@@ -85,20 +94,29 @@ fn state_base() -> Result<PathBuf, String> {
 
 impl Session {
     fn open(discovered: &Target) -> Result<(Self, Store), String> {
+        if discovered.frontend == Frontend::Weasel && !discovered.user_dir.is_dir() {
+            return Err("小狼毫用户目录尚不可访问，请先在当前会话启动小狼毫".into());
+        }
         let state_dir = state_directory(discovered, &state_base()?)?;
         let store =
             Store::open(&discovered.user_dir, &state_dir).map_err(|error| error.to_string())?;
         store.last_expected().map_err(|error| error.to_string())?;
         let target = ConfigTarget::new(&store, discovered.frontend, "frontend", &discovered.id)
             .map_err(|error| error.to_string())?;
-        let files = if discovered.frontend == Frontend::IBus {
-            store
-                .read(&FILES.map(str::to_owned))
-                .map_err(|error| error.to_string())?
-                .files
-        } else {
-            BTreeMap::new()
+        let source_names = match discovered.frontend {
+            Frontend::IBus => IBUS_FILES.as_slice(),
+            Frontend::Weasel => WEASEL_FILES.as_slice(),
+            _ => &[],
         };
+        let files = store
+            .read(
+                &source_names
+                    .iter()
+                    .map(|name| (*name).into())
+                    .collect::<Vec<_>>(),
+            )
+            .map_err(|error| error.to_string())?
+            .files;
         let installation = discovered
             .installation
             .canonicalize()
@@ -110,6 +128,7 @@ impl Session {
                 installation,
                 files,
                 observation: None,
+                weasel_binding: None,
             },
             store,
         ))
@@ -135,12 +154,16 @@ impl Session {
         Ok(())
     }
 
-    fn prepare_manual(&mut self, store: &Store) -> Result<String, String> {
+    fn capture_observation(&mut self, store: &Store, patch: &str) -> Result<(), String> {
         self.unchanged(store)?;
-        self.observation = match explicit_expected(&self.files)? {
-            Some(expected) => Some(BuildObservation::capture_frontend(&self.target, expected)?),
-            None => None,
-        };
+        self.observation = explicit_expected(&self.files, patch)?
+            .map(|expected| BuildObservation::capture_frontend(&self.target, expected))
+            .transpose()?;
+        Ok(())
+    }
+
+    fn prepare_manual(&mut self, store: &Store) -> Result<String, String> {
+        self.capture_observation(store, IBUS_FILES[1])?;
         Ok(if self.observation.is_some() {
             "请从 IBus-Rime 菜单执行重新部署，完成后选择「核对编译产物」。当前仅核对明确设置的行内预编辑值，运行态待确认。"
         } else {
@@ -148,20 +171,52 @@ impl Session {
         }.into())
     }
 
+    fn request_weasel(&mut self, store: &Store, discovered: &Target) -> Result<String, String> {
+        let selected = SelectedInstallation::from_discovery(self.target.clone(), discovered)?;
+        let mut deployment = NativeDeployment::new(selected.clone(), Duration::from_secs(60))?;
+        self.capture_observation(store, WEASEL_FILES[1])?;
+        deployment.request_target(&self.target);
+        let outcome = deployment.last_outcome();
+        if outcome != Some(RequestOutcome::Accepted) {
+            self.observation = None;
+        } else if self.observation.is_some() {
+            self.weasel_binding = Some(selected);
+        }
+        Ok(weasel_request_message(outcome, self.observation.is_some()).into())
+    }
+
     fn observe(&self) -> Result<String, String> {
+        let weasel = self.target.frontend == Frontend::Weasel;
+        let Some(observation) = &self.observation else {
+            return Ok(if weasel {
+                "当前没有可核对的小狼毫部署基线。需要一次已受理的部署及明确设置的行内预编辑值。"
+            } else {
+                "当前没有可核对的部署基线，请先选择重新部署并按 IBus-Rime 菜单指引操作。"
+            }
+            .into());
+        };
         let store = Store::open(self.target.directory(), &self.state_dir)
             .map_err(|error| error.to_string())?;
+        if weasel
+            && !self
+                .weasel_binding
+                .as_ref()
+                .is_some_and(SelectedInstallation::is_current)
+        {
+            return Err("小狼毫运行实例或安装登记已变化，请重新部署后再核对产物".into());
+        }
         self.unchanged(&store)?;
-        let Some(observation) = &self.observation else {
-            return Ok(
-                "当前没有可核对的部署基线，请先选择重新部署并按 IBus-Rime 菜单指引操作。".into(),
-            );
-        };
         let observed = observation.observe(&self.target)?;
         self.unchanged(&store)?;
         Ok(match observed {
             Observation::Pending => "尚未发现本次的新编译产物 · 运行态待确认",
+            Observation::CompatibleArtifact if weasel => {
+                "新编译产物与预期一致 · 小狼毫运行态待确认"
+            }
             Observation::CompatibleArtifact => "新编译产物与预期一致 · IBus 运行态待确认",
+            Observation::IncompatibleArtifact if weasel => {
+                "新编译产物与预期不一致 · 请核对小狼毫配置"
+            }
             Observation::IncompatibleArtifact => "新编译产物与预期不一致 · 请核对 IBus 配置",
             Observation::TargetChanged => "部署目标已变化，请重新准备部署",
         }
@@ -171,14 +226,31 @@ impl Session {
 
 fn explicit_expected(
     files: &BTreeMap<String, Option<Vec<u8>>>,
+    patch: &str,
 ) -> Result<Option<BTreeMap<String, ConfigValue>>, String> {
-    let Some(bytes) = files.get(FILES[1]).and_then(Option::as_deref) else {
+    let Some(bytes) = files.get(patch).and_then(Option::as_deref) else {
         return Ok(None);
     };
-    let yaml = std::str::from_utf8(bytes).map_err(|_| "IBus 补丁需要 UTF-8")?;
+    let yaml = std::str::from_utf8(bytes).map_err(|_| "前端补丁需要 UTF-8")?;
     match patch_value(yaml, FIELD).map_err(|error| error.to_string())? {
         Some(value @ ConfigValue::Bool(_)) => Ok(Some(BTreeMap::from([(FIELD.into(), value)]))),
         _ => Ok(None),
+    }
+}
+
+fn weasel_request_message(outcome: Option<RequestOutcome>, has_baseline: bool) -> &'static str {
+    match outcome {
+        Some(RequestOutcome::Accepted) if has_baseline => {
+            "小狼毫部署器已退出 · 可核对编译产物，运行态待确认"
+        }
+        Some(RequestOutcome::Accepted) => {
+            "小狼毫部署器已退出 · 无可比对的行内预编辑值，请在输入法中确认"
+        }
+        Some(RequestOutcome::PermissionDenied) => "小狼毫部署器启动被系统拒绝 · 请核对部署工具权限",
+        Some(RequestOutcome::CompileFailed) => "小狼毫本次部署日志报告编译异常 · 请核对配置后重试",
+        Some(RequestOutcome::TimedOut) => "小狼毫部署超时 · 结果待确认，请在输入法中检查",
+        Some(RequestOutcome::Failed) => "小狼毫部署器未正常完成 · 请核对部署日志",
+        _ => "小狼毫部署未能确认 · 请检查所选实例及当前会话",
     }
 }
 
@@ -197,6 +269,7 @@ pub(super) fn run(
             || state.removal_in_progress()
             || state.frontend_tasks_busy()
             || !matches!(action, 2 | 3)
+            || (action == 3 && !State::observation_available(&target))
         {
             return;
         }
@@ -213,29 +286,37 @@ pub(super) fn run(
         let mut session = session.filter(|session| session.matches(&target));
         let result = (|| {
             if action == 3 {
-                return session
+                let current = session
                     .as_ref()
-                    .ok_or("请先准备手动部署，记录本次产物基线")?
-                    .observe();
+                    .ok_or("请先执行重新部署，记录本次产物基线")?;
+                return current.observe();
             }
             // 每次重新部署都重新读取源文件，并建立本次观察基线。
             drop(session.take());
             let (mut current, store) = Session::open(&target)?;
-            let message = if target.frontend == Frontend::IBus {
-                let message = current.prepare_manual(&store)?;
-                session = Some(current);
-                message
-            } else {
-                let transport =
-                    GdbusTransport::connect(&current.target, &target, Duration::from_secs(3))?;
-                let mut deployment = FcitxDeployment::new(current.target.clone(), transport)?;
-                match deployment.request_target(&current.target) {
-                    DeploymentResult::Accepted => {
-                        "Rime 专用部署请求已受理 · Fcitx5 运行态待确认".into()
-                    }
-                    DeploymentResult::Failed => "Rime 专用部署请求失败 · 请检查前端会话".into(),
-                    _ => "Rime 专用部署结果待确认 · 请检查前端会话".into(),
+            let message = match target.frontend {
+                Frontend::IBus | Frontend::Weasel => {
+                    let message = if target.frontend == Frontend::IBus {
+                        current.prepare_manual(&store)?
+                    } else {
+                        current.request_weasel(&store, &target)?
+                    };
+                    session = Some(current);
+                    message
                 }
+                Frontend::Fcitx5 => {
+                    let transport =
+                        GdbusTransport::connect(&current.target, &target, Duration::from_secs(3))?;
+                    let mut deployment = FcitxDeployment::new(current.target.clone(), transport)?;
+                    match deployment.request_target(&current.target) {
+                        DeploymentResult::Accepted => {
+                            "Rime 专用部署请求已受理 · Fcitx5 运行态待确认".into()
+                        }
+                        DeploymentResult::Failed => "Rime 专用部署请求失败 · 请检查前端会话".into(),
+                        _ => "Rime 专用部署结果待确认 · 请检查前端会话".into(),
+                    }
+                }
+                Frontend::Squirrel => return Err("请从鼠须管配置会话发起部署".into()),
             };
             Ok::<String, String>(message)
         })();
@@ -292,42 +373,76 @@ mod tests {
 
     #[test]
     fn manual_expected_value_requires_an_explicit_boolean() {
-        let mut files = BTreeMap::from([(FILES[1].into(), None)]);
-        assert!(explicit_expected(&files).unwrap().is_none());
+        let patch = IBUS_FILES[1];
+        let mut files = BTreeMap::from([(patch.into(), None)]);
+        assert!(explicit_expected(&files, patch).unwrap().is_none());
         files.insert(
-            FILES[1].into(),
+            patch.into(),
             Some(b"patch:\n  style/inline_preedit: false\n".to_vec()),
         );
         assert_eq!(
-            explicit_expected(&files).unwrap().unwrap()[FIELD],
+            explicit_expected(&files, patch).unwrap().unwrap()[FIELD],
             ConfigValue::Bool(false)
         );
         files.insert(
-            FILES[1].into(),
+            patch.into(),
             Some(b"patch:\n  style/inline_preedit: 'false'\n".to_vec()),
         );
-        assert!(explicit_expected(&files).unwrap().is_none());
+        assert!(explicit_expected(&files, patch).unwrap().is_none());
     }
+
+    #[test]
+    fn weasel_observation_uses_only_the_weasel_patch() {
+        let files = BTreeMap::from([
+            (
+                IBUS_FILES[1].into(),
+                Some(b"patch:\n  style/inline_preedit: true\n".to_vec()),
+            ),
+            (
+                WEASEL_FILES[1].into(),
+                Some(b"patch:\n  style/inline_preedit: false\n".to_vec()),
+            ),
+        ]);
+        assert_eq!(
+            explicit_expected(&files, WEASEL_FILES[1]).unwrap().unwrap()[FIELD],
+            ConfigValue::Bool(false)
+        );
+    }
+
+    #[test]
+    fn weasel_process_and_compiler_failures_are_distinct_from_acceptance() {
+        for (outcome, message) in [
+            (RequestOutcome::Accepted, "运行态待确认"),
+            (RequestOutcome::TimedOut, "超时"),
+            (RequestOutcome::PermissionDenied, "系统拒绝"),
+            (RequestOutcome::CompileFailed, "编译异常"),
+        ] {
+            assert!(weasel_request_message(Some(outcome), true).contains(message));
+        }
+        assert!(weasel_request_message(Some(RequestOutcome::Accepted), false).contains("无可比对"));
+    }
+
     #[test]
     fn manual_observation_requires_fresh_artifact_and_unchanged_source() {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path().join("user");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(
-            root.join(FILES[1]),
+            root.join(IBUS_FILES[1]),
             "patch:\n  style/inline_preedit: false\n",
         )
         .unwrap();
         let state_dir = temporary.path().join("state");
         let store = Store::open(&root, &state_dir).unwrap();
         let target = ConfigTarget::new(&store, Frontend::IBus, "frontend", "fixture").unwrap();
-        let files = store.read(&FILES.map(str::to_owned)).unwrap().files;
+        let files = store.read(&IBUS_FILES.map(str::to_owned)).unwrap().files;
         let mut session = Session {
             state_dir,
             target,
             installation: temporary.path().into(),
             files,
             observation: None,
+            weasel_binding: None,
         };
         drop(store);
         assert!(session.observe().unwrap().contains("基线"));
@@ -348,7 +463,7 @@ mod tests {
         .unwrap();
         assert!(session.observe().unwrap().contains("运行态待确认"));
         std::fs::write(
-            root.join(FILES[1]),
+            root.join(IBUS_FILES[1]),
             "patch:\n  style/inline_preedit: true\n",
         )
         .unwrap();

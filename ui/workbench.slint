@@ -239,6 +239,7 @@ export component WorkbenchWindow inherits Window {
     in property <bool> deploy-enabled;
     in property <bool> deploy-observation-available;
     in property <bool> platform-deploy-only;
+    in property <bool> platform-deploy-manual;
     in property <bool> auto-enabled;
     in property <bool> auto-available;
     in property <string> auto-status;
@@ -639,7 +640,7 @@ export component WorkbenchWindow inherits Window {
                         height: 27px;
                         border-radius: Theme.radius;
                         clip: true;
-                        property <string> action-label: root.platform-deploy-only && root.deploy-observation-available ? "手动部署" :
+                        property <string> action-label: root.platform-deploy-manual ? "手动部署" :
                             self.action-mode == 1 ? "仅应用更改" :
                             self.action-mode == 2 ? (root.auto-enabled ? "手动重新部署" : "重新部署") :
                             root.draft-count > 0 ? "应用并部署 (" + root.draft-count + ")" :
@@ -673,7 +674,9 @@ export component WorkbenchWindow inherits Window {
                                     width: 190px;
                                     close-policy: close-on-click-outside;
                                     property <[string]> actions: root.platform-deploy-only
-                                        ? (root.deploy-observation-available ? ["准备手动部署", "核对编译产物"] : ["仅部署已保存配置"])
+                                        ? (root.platform-deploy-manual ? ["准备手动部署", "核对编译产物"]
+                                            : root.deploy-observation-available ? ["仅部署已保存配置", "核对编译产物"]
+                                            : ["仅部署已保存配置"])
                                         : root.deploy-observation-available
                                         ? ["应用并部署", "仅应用更改", "仅部署已保存配置", "核对编译产物"]
                                         : ["应用并部署", "仅应用更改", "仅部署已保存配置"];

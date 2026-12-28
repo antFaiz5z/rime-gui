@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -14,18 +15,23 @@ use crate::{
     frontend_discovery::Target,
 };
 
+mod weasel;
+
 #[derive(Clone, Debug)]
 pub struct SelectedInstallation {
     target: ConfigTarget,
     registration: PathBuf,
     executable: PathBuf,
     discovered: Option<Target>,
+    weasel_server: Option<weasel::ServerInstance>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RequestOutcome {
     Accepted,
     Failed,
+    PermissionDenied,
+    CompileFailed,
     TimedOut,
     Unavailable,
     TargetChanged,
@@ -68,6 +74,14 @@ fn ordinary_ancestors(path: &Path) -> Result<(), String> {
         if metadata.is_symlink() {
             return Err("前端安装位置包含未核对的链接".into());
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err("前端安装位置包含未核对的重解析点".into());
+            }
+        }
     }
     Ok(())
 }
@@ -81,14 +95,6 @@ impl SelectedInstallation {
         {
             return Err("配置目标与选中的安装实例不一致".into());
         }
-        let running = if target.frontend == Frontend::Squirrel {
-            crate::deployment_observation::squirrel_running(installation)?
-        } else {
-            installation.runtime_confirmed
-        };
-        if !running {
-            return Err("尚未核实选中安装实例与运行前端相符".into());
-        }
         let executable = match target.frontend {
             Frontend::Squirrel => installation.installation.join("Contents/MacOS/Squirrel"),
             Frontend::Weasel => installation
@@ -98,6 +104,15 @@ impl SelectedInstallation {
             _ => return Err(guidance(target.frontend).into()),
         };
         let mut selected = Self::new(target, &installation.installation, executable)?;
+        match selected.target.frontend {
+            Frontend::Squirrel => {
+                if !crate::deployment_observation::squirrel_running(installation)? {
+                    return Err("尚未核实选中安装实例与运行前端相符".into());
+                }
+            }
+            Frontend::Weasel => selected.weasel_server = Some(weasel::bound_server(installation)?),
+            _ => return Err(guidance(selected.target.frontend).into()),
+        }
         selected.discovered = Some(installation.clone());
         Ok(selected)
     }
@@ -115,6 +130,7 @@ impl SelectedInstallation {
             registration: fs::canonicalize(registration).map_err(|_| "无法核对安装实例")?,
             executable: fs::canonicalize(executable).map_err(|_| "无法核对部署工具")?,
             discovered: None,
+            weasel_server: None,
         };
         installation.validate()?;
         Ok(installation)
@@ -146,37 +162,35 @@ impl SelectedInstallation {
         Ok(())
     }
 
-    fn still_bound(&self) -> bool {
+    /// 复核当前安装、配置目录及已绑定的运行实例。
+    pub fn is_current(&self) -> bool {
+        if self.validate().is_err() {
+            return false;
+        }
         let Some(discovered) = &self.discovered else {
             return true;
         };
+        if fs::canonicalize(&discovered.user_dir).as_deref().ok() != Some(self.target.directory()) {
+            return false;
+        }
         match discovered.frontend {
             Frontend::Squirrel => {
                 crate::deployment_observation::squirrel_running(discovered) == Ok(true)
             }
-            Frontend::Weasel if cfg!(target_os = "windows") => {
-                use rime_plum::frontend::{
-                    前端選擇, 前端類型, 查詢小狼毫程序目錄, 解析前端
-                };
-                查詢小狼毫程序目錄()
-                    .and_then(|root| root.canonicalize().ok())
-                    .as_deref()
-                    == Some(&self.registration)
-                    && 解析前端(前端選擇::指定(前端類型::小狼毫))
-                        .ok()
-                        .and_then(|frontend| frontend.用戶目錄.canonicalize().ok())
-                        .as_deref()
-                        == Some(self.target.directory())
-            }
+            Frontend::Weasel => self.weasel_server.is_some_and(|server| {
+                weasel::bound_server(discovered).is_ok_and(|current| current == server)
+            }),
             _ => false,
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ProcessOutcome {
     Accepted,
     Failed,
+    PermissionDenied,
+    CompileFailed,
     TimedOut,
     Unavailable,
 }
@@ -186,6 +200,16 @@ trait Runner {
 }
 
 struct ProcessRunner;
+
+fn spawn_failure(frontend: Frontend, error: &io::Error) -> ProcessOutcome {
+    if error.kind() == io::ErrorKind::PermissionDenied
+        || (frontend == Frontend::Weasel && matches!(error.raw_os_error(), Some(5 | 740 | 1314)))
+    {
+        return ProcessOutcome::PermissionDenied;
+    }
+    ProcessOutcome::Failed
+}
+
 impl Runner for ProcessRunner {
     fn run(&mut self, installation: &SelectedInstallation, timeout: Duration) -> ProcessOutcome {
         let argument = match installation.target.frontend {
@@ -193,27 +217,33 @@ impl Runner for ProcessRunner {
             Frontend::Weasel if cfg!(target_os = "windows") => "/deploy",
             _ => return ProcessOutcome::Unavailable,
         };
-        let mut child = match Command::new(&installation.executable)
+        let mut command = Command::new(&installation.executable);
+        command
             .arg(argument)
             .current_dir(&installation.registration)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
+            .stderr(Stdio::null());
+        // stderr 随本次部署进程捕获。共享日志目录中的旧记录不参与判定。
+        let mut log = None;
+        if installation.target.frontend == Frontend::Weasel {
+            let Ok(file) = tempfile::tempfile() else {
+                return ProcessOutcome::Unavailable;
+            };
+            let Ok(writer) = file.try_clone() else {
+                return ProcessOutcome::Unavailable;
+            };
+            command.stderr(writer);
+            log = Some(file);
+        }
+        let mut child = match command.spawn() {
             Ok(child) => child,
-            Err(_) => return ProcessOutcome::Failed,
+            Err(error) => return spawn_failure(installation.target.frontend, &error),
         };
         let started = Instant::now();
         loop {
             match child.try_wait() {
-                Ok(Some(status)) => {
-                    return if status.success() {
-                        ProcessOutcome::Accepted
-                    } else {
-                        ProcessOutcome::Failed
-                    };
-                }
+                Ok(Some(status)) => return completed_process(status.success(), log.as_mut()),
                 Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(10)),
                 Ok(None) => {
                     let _ = child.kill();
@@ -228,6 +258,28 @@ impl Runner for ProcessRunner {
             }
         }
     }
+}
+
+fn completed_process(succeeded: bool, log: Option<&mut fs::File>) -> ProcessOutcome {
+    if !succeeded {
+        return ProcessOutcome::Failed;
+    }
+    if log.is_some_and(weasel_compile_failed) {
+        return ProcessOutcome::CompileFailed;
+    }
+    ProcessOutcome::Accepted
+}
+
+fn weasel_compile_failed(log: &mut fs::File) -> bool {
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    if log.seek(SeekFrom::Start(0)).is_err()
+        || log.take(LIMIT + 1).read_to_end(&mut bytes).is_err()
+        || bytes.len() as u64 > LIMIT
+    {
+        return false;
+    }
+    weasel::compile_failure_in_log(&String::from_utf8_lossy(&bytes))
 }
 
 pub struct NativeDeployment {
@@ -264,12 +316,14 @@ impl NativeDeployment {
     ) -> DeploymentResult {
         let outcome = if target != &self.installation.target {
             RequestOutcome::TargetChanged
-        } else if self.installation.validate().is_err() || !self.installation.still_bound() {
+        } else if !self.installation.is_current() {
             RequestOutcome::Unavailable
         } else {
             match runner.run(&self.installation, self.timeout) {
                 ProcessOutcome::Accepted => RequestOutcome::Accepted,
                 ProcessOutcome::Failed => RequestOutcome::Failed,
+                ProcessOutcome::PermissionDenied => RequestOutcome::PermissionDenied,
+                ProcessOutcome::CompileFailed => RequestOutcome::CompileFailed,
                 ProcessOutcome::TimedOut => RequestOutcome::TimedOut,
                 ProcessOutcome::Unavailable => RequestOutcome::Unavailable,
             }
@@ -278,7 +332,10 @@ impl NativeDeployment {
         match outcome {
             RequestOutcome::Accepted => DeploymentResult::Accepted,
             RequestOutcome::TimedOut | RequestOutcome::Unavailable => DeploymentResult::Unknown,
-            RequestOutcome::Failed | RequestOutcome::TargetChanged => DeploymentResult::Failed,
+            RequestOutcome::Failed
+            | RequestOutcome::PermissionDenied
+            | RequestOutcome::CompileFailed
+            | RequestOutcome::TargetChanged => DeploymentResult::Failed,
         }
     }
 }
@@ -337,6 +394,11 @@ mod tests {
             for (response, expected) in [
                 (ProcessOutcome::Accepted, RequestOutcome::Accepted),
                 (ProcessOutcome::Failed, RequestOutcome::Failed),
+                (
+                    ProcessOutcome::PermissionDenied,
+                    RequestOutcome::PermissionDenied,
+                ),
+                (ProcessOutcome::CompileFailed, RequestOutcome::CompileFailed),
                 (ProcessOutcome::TimedOut, RequestOutcome::TimedOut),
             ] {
                 let mut runner = FakeRunner { response, calls: 0 };
@@ -345,11 +407,52 @@ mod tests {
                 assert_eq!(runner.calls, 1);
                 assert!(match expected {
                     RequestOutcome::Accepted => matches!(result, DeploymentResult::Accepted),
-                    RequestOutcome::Failed => matches!(result, DeploymentResult::Failed),
+                    RequestOutcome::Failed
+                    | RequestOutcome::PermissionDenied
+                    | RequestOutcome::CompileFailed => matches!(result, DeploymentResult::Failed),
                     _ => matches!(result, DeploymentResult::Unknown),
                 });
             }
         }
+    }
+
+    #[test]
+    fn logs_and_launcher_errors_keep_distinct_outcomes() {
+        use std::io::Write;
+
+        let mut log = tempfile::tempfile().unwrap();
+        assert_eq!(
+            completed_process(true, Some(&mut log)),
+            ProcessOutcome::Accepted
+        );
+        log.write_all(
+            b"E1228 10:00:01.000000 4321 config_data.cc:42] Error parsing YAML: invalid value\n",
+        )
+        .unwrap();
+        assert_eq!(
+            completed_process(true, Some(&mut log)),
+            ProcessOutcome::CompileFailed
+        );
+        assert_eq!(
+            completed_process(false, Some(&mut log)),
+            ProcessOutcome::Failed
+        );
+        assert_eq!(completed_process(true, None), ProcessOutcome::Accepted);
+        assert_eq!(
+            spawn_failure(Frontend::Weasel, &io::Error::from_raw_os_error(740)),
+            ProcessOutcome::PermissionDenied
+        );
+        assert_eq!(
+            spawn_failure(
+                Frontend::Weasel,
+                &io::Error::from(io::ErrorKind::PermissionDenied)
+            ),
+            ProcessOutcome::PermissionDenied
+        );
+        assert_eq!(
+            spawn_failure(Frontend::Weasel, &io::Error::from(io::ErrorKind::NotFound)),
+            ProcessOutcome::Failed
+        );
     }
 
     #[test]
