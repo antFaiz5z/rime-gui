@@ -50,6 +50,7 @@ cargo run --locked -p rime-gui -- --sample
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+python3 -m unittest discover -s docs/validation -p 'test_*.py'
 python3 docs/validation/check-docs.py
 ```
 

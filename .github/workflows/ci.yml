@@ -36,6 +36,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: 运行无界面测试
         run: cargo test --workspace --locked
+      - name: 检查性能采样工具
+        run: python3 -m unittest discover -s docs/validation -p 'test_*.py'
       - name: 检查文档与字段目录
         run: python3 docs/validation/check-docs.py
       - name: 核对锁文件未变化

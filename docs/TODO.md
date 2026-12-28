@@ -14,7 +14,7 @@
 | [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | [鼠须管配置包和 Linux 部署入口接入，运行态待联验](validation/m5.md) |
 | [F1–F5 前端安装与启动页](../openspec/changes/manage-frontend-installations/proposal.md) | [按阶段实施](../openspec/changes/manage-frontend-installations/tasks.md) | 当前系统前端安装与保留资料的卸载；从无安装到可部署、可输入的分步骤证据 | F1 渠道与计划完成；交接、卸载复检及启动页已接入，真实生命周期见 [验收记录](validation/frontend-installation.md) |
 | [S1–S5 多端同步](../openspec/changes/add-multi-device-sync/proposal.md) | [按阶段实施](../openspec/changes/add-multi-device-sync/tasks.md) | 左下角独立「同步」入口。先验证本地合并、限定范围覆盖和恢复，再验证同步文件夹、WebDAV 与学习词库 | [业务规则与验收范围](multi-device-sync.md)已整理，待实施 |
-| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A22 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | [已启动 · R01/R02 入口矩阵完成](validation/m6.md)，候选包实施和验收待 M5/F5 证据 |
+| [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A22 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | [3/14 · 矩阵、性能预算及交付范围决策完成](validation/m6.md)，候选包实施和验收待 M5/F5 证据 |
 
 各阶段按前置交付推进。M0 的 macOS 实测先交接 M1，三平台构建随后由 GitHub Actions 补齐。出现阻塞时，保留失败记录、修复后重测，未取得必需证据的阶段保持待验证或阻塞。M1–M4 可用合成目录和受控前端验证接口，M1 的引擎试编译及 M2 的原生输入检查须真实运行。四前端部署结果分别在 M5 验收。
 
@@ -68,11 +68,11 @@ S1 使用 M1–M4 已验收的配置事务与隔离样本，可与 M5 的实机�
 
 - [ ] **R01 · M5 → M6** 根据实测确定最低 Windows、macOS 版本和 Linux 支持环境、架构及前端版本。
 - [ ] **R02 · M4 → M6** 已固定明月拼音、笔画、Prelude、Essay 与 Octagram 简繁模型候选。首批正式支持范围按安装、部署、资源许可与发布结果确认。 [候选版本](validation/m4.md)
-- [ ] **R03 · M0 → M6** 记录初始基线，确定代表设备、样本与性能预算，复测冷启动、进程内存、空闲 CPU/GPU、编辑及编译峰值、包体和安装体积。
+- [ ] **R03 · M0 → M6** 已记录[首台设备、样本与性能预算](performance-budget.md)，最终候选包仍需复测冷启动、进程内存、空闲 CPU/GPU、编辑及编译峰值、包体和安装体积。
 - [ ] **R04 · M6** 选择各平台安装包形式，验证干净环境安装、升级失败恢复、卸载和用户数据保留。
-- [ ] **R05 · M6** 决定品牌名称、标识和图标的交付范围，核对素材来源及许可。
-- [ ] **R06 · M6** 决定软件更新的交付方式和范围，明确手动升级与失败恢复路径。
-- [ ] **R07 · M6** 决定帮助中心范围和入口，核实已有组件版本页、快捷键、安装及故障说明可用。
+- [x] **R05 · M6** 沿用松烟墨（rime-gui）文字名称和现有图形素材，本轮不新增品牌图标或字体；实际随包素材的许可核对继续归 N06。[交付范围](release-preparation.md#r05-品牌范围)
+- [x] **R06 · M6** 采用手动替换程序路线，暂缓自动更新；明确升级与故障恢复步骤，真实生命周期仍由 R04/M6 2.4 验收。[更新范围](release-preparation.md#r06-软件更新范围)
+- [x] **R07 · M6** 沿用启动组件版本、设置快捷键和已知上游链接，暂缓独立帮助中心；随包离线说明和干净账号验证仍由 M6 2.4 交付。[帮助范围](release-preparation.md#r07-帮助范围)
 
 ## 如何记录验收
 
