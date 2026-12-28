@@ -80,11 +80,15 @@ sh docs/validation/run-linux-sessions.sh ibus
 sh docs/validation/run-linux-sessions.sh fcitx5
 sh docs/validation/run-linux-sessions.sh layout
 sh docs/validation/run-linux-sessions.sh native-input
+sh docs/validation/run-linux-sessions.sh concurrency
+sh docs/validation/run-linux-sessions.sh install-check
 ```
 
 脚本先在稳定工具环境构建并从 Cargo JSON 选取唯一测试程序，再要求 Linux 普通账号，在一次性 `HOME`、XDG 数据/配置/状态/缓存/运行目录内启动独立 D-Bus 与禁用 TCP 监听的 Xvfb。每次会话限时 300 秒，原生输入另限 25 秒。退出时停止本次守护进程、移除临时目录；日志保存到忽略目录 `work/linux-validation/<场景>`，也可通过 `RIME_GUI_LINUX_EVIDENCE_DIR` 指定证据目录。复用 Cargo/Rust 缓存不代表复用用户输入法配置。原生输入还需 `xdotool`，字体检查使用 `fonts-noto-cjk`。
 
 IBus 驱动调用隔离输入上下文的 `PropertyActivate("deploy", …)`，进入前端菜单同一 handler，不是鼠标点击菜单验收。IBus 1.5.32 默认全局引擎模式下，仅在私有总线上使用 `bus.set_global_engine("rime")`。协议层中文提交与 Slint 原生窗口输入、候选窗和焦点分别记录，前者不能替代后者；Xvfb 也不能替代真实桌面的 Wayland/COSMIC 和高 DPI 验收。实际通过情况及发现修复见 [M5 记录](m5.md#2026-12-28-debian-vps-隔离-x11-复验)。
+
+部署并发场景验证同一目录的独占锁、外部修改阻断、未知结果暂停自动部署、前端实例切换、迟到任务保护和维护期间拒绝旧请求。`install-check` 只读取 Debian APT/dpkg 登记、索引信任、依赖模拟和文件归属，已有包复检会保持“安装前相同”，取消后不再复检，不执行系统安装或卸载。IBus Panel 在 Xvfb 中只能看到托盘窗口，缺少窗口管理器时无法可靠激活属性菜单，因此鼠标点击 `deploy` 仍未验收；现有 `PropertyActivate` 证据明确标为同 handler 自动化。
 
 ## 数据和清理
 

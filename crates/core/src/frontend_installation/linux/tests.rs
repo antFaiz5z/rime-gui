@@ -7,6 +7,7 @@ fn check() -> LinuxInstallCheck {
         framework: "fcitx5",
         version: "5.1.4-2build2".into(),
         architecture: "amd64".into(),
+        channel: &UBUNTU_NOBLE,
         before: None,
         user_dir: "/home/test/.local/share/fcitx5/rime".into(),
         operations: Vec::new(),
@@ -200,18 +201,18 @@ fn cancelled_recheck_is_terminal_without_calling_package_tools() {
 #[test]
 fn apt_policy_rejects_mixed_foreign_origins_and_missing_candidate() {
     let policy = "fcitx5-rime:\n  Installed: (none)\n  Candidate: 5.1.4-2build2\n  Version table:\n     5.1.4-2build2 500\n        500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages\n";
-    assert_eq!(candidate(policy).as_deref(), Some("5.1.4-2build2"));
+    assert_eq!(candidate(policy, &UBUNTU_NOBLE).as_deref(), Some("5.1.4-2build2"));
     assert!(
-        candidate(&policy.replace("archive.ubuntu.com/ubuntu", "ppa.example/ubuntu")).is_none()
+        candidate(&policy.replace("archive.ubuntu.com/ubuntu", "ppa.example/ubuntu"), &UBUNTU_NOBLE).is_none()
     );
     assert!(
         candidate(&format!(
             "{policy}        500 http://ppa.example/ubuntu noble/main amd64 Packages\n"
-        ))
+        ), &UBUNTU_NOBLE)
         .is_none()
     );
-    assert!(candidate(&policy.replace("Candidate: 5.1.4-2build2", "Candidate: (none)")).is_none());
-    assert!(candidate(&policy.replace("noble/universe", "other/universe")).is_none());
+    assert!(candidate(&policy.replace("Candidate: 5.1.4-2build2", "Candidate: (none)"), &UBUNTU_NOBLE).is_none());
+    assert!(candidate(&policy.replace("noble/universe", "other/universe"), &UBUNTU_NOBLE).is_none());
 }
 
 #[test]
@@ -283,13 +284,40 @@ fn dpkg_verify_allows_only_missing_optional_translations_and_own_docs() {
 fn official_url_still_requires_trusted_ubuntu_release_metadata() {
     let policy = "Candidate: 5.1.4-2build2\n 5.1.4-2build2 500\n  500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages\n";
     let indexes = "Site: http://archive.ubuntu.com/ubuntu\nSuite: noble\nComponent: universe\nArchitecture: amd64\nOrigin: Ubuntu\nLabel: Ubuntu\nCodename: noble\nTrusted: yes\n";
-    assert!(indexes_match(indexes, policy, "5.1.4-2build2", "amd64"));
+    assert!(indexes_match(indexes, policy, "5.1.4-2build2", "amd64", &UBUNTU_NOBLE));
     for invalid in [
         indexes.replace("Trusted: yes", "Trusted: no"),
         indexes.replace("Origin: Ubuntu", "Origin: Foreign"),
         indexes.replace("Suite: noble", "Suite: noble-updates"),
         indexes.replace("Architecture: amd64", "Architecture: arm64"),
     ] {
-        assert!(!indexes_match(&invalid, policy, "5.1.4-2build2", "amd64"));
+        assert!(!indexes_match(&invalid, policy, "5.1.4-2build2", "amd64", &UBUNTU_NOBLE));
     }
+}
+
+#[test]
+fn debian_trixie_indexes_require_release_identity_and_trust() {
+    let policy = "Candidate: 5.1.10-2\n 5.1.10-2 500\n  500 http://mirrors.tencentyun.com/debian trixie/main amd64 Packages\n";
+    let indexes = "Site: http://mirrors.tencentyun.com/debian\nSuite: stable\nRelease: trixie\nComponent: main\nArchitecture: amd64\nOrigin: Debian\nLabel: Debian\nCodename: trixie\nTrusted: yes\n";
+    assert!(indexes_match(
+        indexes,
+        policy,
+        "5.1.10-2",
+        "amd64",
+        &DEBIAN_TRIXIE
+    ));
+    assert!(!indexes_match(
+        &indexes.replace("Origin: Debian", "Origin: Foreign"),
+        policy,
+        "5.1.10-2",
+        "amd64",
+        &DEBIAN_TRIXIE
+    ));
+    assert!(!indexes_match(
+        &indexes.replace("Trusted: yes", "Trusted: no"),
+        policy,
+        "5.1.10-2",
+        "amd64",
+        &DEBIAN_TRIXIE
+    ));
 }

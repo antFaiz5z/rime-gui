@@ -152,7 +152,7 @@ fn guide(frontend: Frontend, remove: bool) -> &'static str {
         }
         (Frontend::Squirrel, _) => squirrel::RELEASE_PAGE,
         (Frontend::Weasel, false) => weasel::RELEASE_PAGE,
-        (Frontend::Fcitx5 | Frontend::IBus, _) => linux::GUIDE_PAGE,
+        (Frontend::Fcitx5 | Frontend::IBus, _) => linux::guide_page_for_current_host(),
     }
 }
 
@@ -192,7 +192,7 @@ pub(super) fn render(window: &WorkbenchWindow, state: &Workbench) {
                 let source = match frontend {
                     Frontend::Squirrel => format!("官方 PKG {}", squirrel::EXPECTED_VERSION),
                     Frontend::Weasel => format!("官方安装器 {}", weasel::EXPECTED_VERSION),
-                    Frontend::Fcitx5 | Frontend::IBus => "Ubuntu 24.04 官方 APT".into(),
+                    Frontend::Fcitx5 | Frontend::IBus => "已核验的 Linux APT 渠道".into(),
                 };
                 (
                     format!("安装 {}", targets::name(frontend)),

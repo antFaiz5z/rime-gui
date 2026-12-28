@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 鼠须管 1.1.2 | 本机 macOS 27.2.1 arm64 读取已装实例及 PKG 登记，固定官方包摘要、签名和双架构程序已核对。旧登记复检保持待确认，取消核验保持终止。 | 独立账号的系统 Installer 交接、授权取消、安装完成、注销后启用、卸载及重装。 |
 | 小狼毫 0.17.4 | 官方 EXE 已下载，SHA-256 一致，PE 证书目录为空。程序提供文件定位，登记、程序版本及 PE 架构核验通过夹具验证。 | Windows 普通账号的真实登记、资源管理器定位、授权、重启、TSF 输入和资料保留。 |
-| Fcitx5-Rime、IBus-Rime | Ubuntu 24.04 amd64 容器已验证官方索引、依赖预览、真实安装、dpkg 文件归属和精确卸载。 | 图形会话的系统授权、输入法启用、Wayland/X11 和 COSMIC 输入。 |
+| Fcitx5-Rime、IBus-Rime | Ubuntu 24.04 amd64 容器已验证官方索引、依赖预览、真实安装、dpkg 文件归属和精确卸载。Debian 13 APT profile 已在 VPS 以普通用户真实读取候选、索引信任、依赖模拟、既有实例复检和取消终态。 | Linux 图形会话授权、输入法启用、Wayland/X11 和 COSMIC 输入；真实安装/卸载仍只保留手动命令，不自动执行系统包变更。 |
 | 原生界面 | 管理安装、启动准备、组件版本和设置页签已接入 Slint。 | 三平台桌面焦点、缩放、输入源和完整生命周期。 |
 
 本机系统 Installer.app、`open` 与 `pkgutil` 可用，未发现可运行的 Windows/Linux 虚拟机或本机容器运行时。Debian VPS 提供 Docker，可用于 Linux 包事务补测。GitHub Actions 在 `a71b501` 上通过三平台锁定构建和 Ubuntu 无界面检查。原生输入及生命周期仍需在实际桌面会话中验收。 [CI 记录](m0.md#github-actions-构建复核)
@@ -69,3 +69,9 @@ R01 每行移交系统版本、架构、前端及引擎版本、方案和模块�
 - APT 模拟使用独立的 30 秒等待时间，解析完整操作并核对配置和数量，界面压缩显示长清单。空的 `[]` 是 APT 定义的无影响标记，其他异常、移除及截断仍拒绝。精简镜像可省略翻译目录和所选包自身文档；程序、运行数据与已存在文件的校验异常仍阻止确认。 [Ubuntu APT 模拟说明](https://manpages.ubuntu.com/manpages/noble/man8/apt-get.8.html)
 - Fcitx5-Rime `5.1.4-2build2` 和 IBus-Rime `1.5.0-5build2` 均通过空环境待确认、官方包安装后确认、原有同版本保持待确认、取消后终止、选定文件归属、单包移除预览、移除复检及合成资料保留。本次版本不符用容器内 dpkg 登记的空白 `0.0.1` 测试包验证，正式安装始终使用官方候选包。
 - Linux 渠道源码在容器内单独编译，10 项回归通过。实际安装使用临时容器的最小依赖配置，宿主软件包不参与。图形桌面启用、实际试打和独立测试账号的系统授权继续按 F2/F5 验收。
+
+### Debian 13 VPS APT profile 复验
+
+- `LinuxInstallCheck` 现支持 Ubuntu 24.04 和 Debian 13 两个受核验 profile。Debian 使用 `Origin/Label=Debian`、`Codename/Release=trixie`、`Trusted=yes` 及包文件归属共同核验，镜像站点可以是发行版官方镜像，未知来源仍拒绝。其他发行版继续返回手动管理指引。
+- Debian VPS 实测 `fcitx5-rime 5.1.10-2`、`ibus-rime 1.5.1-3`、架构 `amd64`。安装计划读取官方候选和 `apt-get -s install`，不执行安装；既有包复检返回“安装前相同”，没有将旧实例误报为本次安装成功。取消后复检保持终态，版本/架构不匹配与索引信任异常由单元测试拒绝。
+- 复现入口是 `sh docs/validation/run-linux-sessions.sh install-check`。测试只读取 APT/dpkg 登记、包索引和文件归属，系统包卸载仍要求用户在终端确认，未删除 VPS 上的输入法或用户资料。图形会话和中文输入证据沿用 M5 Debian 隔离会话记录。

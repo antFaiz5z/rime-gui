@@ -17,7 +17,7 @@
 - [ ] 2.3 接入首批 Linux 包管理渠道，显示 Rime 插件及框架依赖计划。在对应发行版验证包名、确认范围、授权、取消、安装后包归属和会话启用。
 - [ ] 2.4 联验安装交接到目标选择及管理能力复检。测试工具零退出但实例缺失、下载失败、重复启动和结果未知，更新 F2 验收记录。
 
-> 2.3 的包事务已用 Ubuntu 24.04 amd64 容器补测，两种 Rime 插件的真实安装、复检、取消、版本不符及卸载均有记录。图形会话授权和输入源验证待补。详见 [Linux 容器补测](../../../docs/validation/frontend-installation.md#linux-vps-容器补测)。
+> 2.3 的包事务已用 Ubuntu 24.04 amd64 容器补测，两种 Rime 插件的真实安装、复检、取消、版本不符及卸载均有记录。Debian 13 APT profile 已在 VPS 只读复验候选、索引信任、依赖模拟、既有包复检和取消终态，没有执行系统安装或卸载。图形会话授权、全新 Debian 包事务和输入源验证待补。详见 [Linux 容器补测](../../../docs/validation/frontend-installation.md#linux-vps-容器补测) 与 [Debian profile 复验](../../../docs/validation/frontend-installation.md#debian-13-vps-apt-profile-复验)。
 
 ## 3. F3 卸载与资料保护
 

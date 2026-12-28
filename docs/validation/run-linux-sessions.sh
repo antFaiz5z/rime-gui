@@ -8,7 +8,7 @@ cd "$project"
 
 if [ "${1:-}" != __worker ]; then
     frontend=${1:-}
-    case "$frontend" in ibus|fcitx5|layout|native-input) ;; *) echo '用法：sh docs/validation/run-linux-sessions.sh ibus|fcitx5|layout|native-input' >&2; exit 2 ;; esac
+    case "$frontend" in ibus|fcitx5|install-check|layout|native-input|concurrency) ;; *) echo '用法：sh docs/validation/run-linux-sessions.sh ibus|fcitx5|install-check|layout|native-input|concurrency' >&2; exit 2 ;; esac
     [ "$(uname -s)" = Linux ] && [ "$(id -u)" != 0 ] || { echo '需要 Linux 普通账号' >&2; exit 2; }
     for program in dbus-run-session xvfb-run xauth cargo python3 timeout; do
         command -v "$program" >/dev/null || { echo "缺少 $program" >&2; exit 2; }
@@ -26,8 +26,10 @@ if [ "${1:-}" != __worker ]; then
     case "$frontend" in
         ibus) package=rime-gui-core; test_name=linux_ibus_session ;;
         fcitx5) package=rime-gui-core; test_name=linux_fcitx_session ;;
+        install-check) package=rime-gui-core; test_name=linux_install_lifecycle ;;
         layout) package=rime-gui; test_name=native_layout ;;
         native-input) package=rime-gui; test_name=linux_native_input ;;
+        concurrency) package=rime-gui-core; test_name=linux_deployment_concurrency ;;
     esac
     if ! cargo test -p "$package" --test "$test_name" --locked --offline --no-run \
         --message-format=json > "$evidence/build.jsonl" 2> "$evidence/build.log"; then
@@ -77,7 +79,7 @@ fi
 
 frontend=$2
 # 内部入口同样验证隔离标记，不能用 __worker 绕过 HOME 与普通账户检查。
-case "$frontend" in ibus|fcitx5|layout|native-input) ;; *) exit 2 ;; esac
+case "$frontend" in ibus|fcitx5|install-check|layout|native-input|concurrency) ;; *) exit 2 ;; esac
 python3 -c 'import runpy, sys; runpy.run_path(sys.argv[1])["isolated_root"]()' "$script_dir/linux-input-driver.py"
 evidence=$RIME_GUI_LINUX_EVIDENCE_DIR
 daemon_pid=
@@ -133,6 +135,14 @@ ibus|native-input)
         M5_VALIDATE_LINUX_INPUT=1 timeout --kill-after=3s 25s \
             "$RIME_GUI_LINUX_TEST_EXECUTABLE"
     fi
+    ;;
+concurrency)
+    export RIME_GUI_TEST_DEPLOYER=/usr/bin/rime_deployer
+    export RIME_GUI_TEST_ENGINE_VERSION=1.13.1
+    RIME_GUI_LINUX_CONCURRENCY_TEST=1 "$RIME_GUI_LINUX_TEST_EXECUTABLE" --ignored --nocapture
+    ;;
+install-check)
+    RIME_GUI_LINUX_INSTALL_TEST=1 "$RIME_GUI_LINUX_TEST_EXECUTABLE" --nocapture
     ;;
 fcitx5)
     prepare_data "$XDG_DATA_HOME/fcitx5/rime"

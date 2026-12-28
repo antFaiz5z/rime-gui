@@ -1,4 +1,4 @@
-//! Ubuntu 24.04 官方 APT 渠道的只读计划与包归属复检。
+//! 受核验的 Debian/Ubuntu APT 渠道只读计划与包归属复检。
 
 use std::{
     fs,
@@ -13,6 +13,50 @@ use crate::frontend_discovery::Target;
 
 pub const GUIDE_PAGE: &str = "https://packages.ubuntu.com/noble/";
 const MANUAL: &str = "包来源或归属无法确认，请通过发行版包管理器手动核验。";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct AptProfile {
+    channel: &'static str,
+    codename: &'static str,
+    origin: &'static str,
+    label: &'static str,
+    guide: &'static str,
+    allow_any_site: bool,
+}
+
+const UBUNTU_NOBLE: AptProfile = AptProfile {
+    channel: "Ubuntu 24.04 官方 APT",
+    codename: "noble",
+    origin: "Ubuntu",
+    label: "Ubuntu",
+    guide: GUIDE_PAGE,
+    allow_any_site: false,
+};
+
+const DEBIAN_TRIXIE: AptProfile = AptProfile {
+    channel: "Debian 13 官方 APT",
+    codename: "trixie",
+    origin: "Debian",
+    label: "Debian",
+    guide: "https://packages.debian.org/trixie/",
+    allow_any_site: true,
+};
+
+fn apt_profile(os_release: &str) -> Result<&'static AptProfile, String> {
+    match (field(os_release, "ID", '='), field(os_release, "VERSION_ID", '=')) {
+        (Some("ubuntu"), Some("24.04")) => Ok(&UBUNTU_NOBLE),
+        (Some("debian"), Some("13")) => Ok(&DEBIAN_TRIXIE),
+        _ => Err("当前仅核验 Ubuntu 24.04 或 Debian 13 官方 APT 渠道，请手动管理其他发行版。".into()),
+    }
+}
+
+/// 返回当前宿主已核验发行版的官方包页面。未知发行版不提供伪造的渠道链接。
+pub fn guide_page_for_current_host() -> &'static str {
+    fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|os| apt_profile(&os).ok())
+        .map_or("", |profile| profile.guide)
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Installed {
@@ -34,6 +78,7 @@ pub struct LinuxInstallCheck {
     framework: &'static str,
     version: String,
     architecture: String,
+    channel: &'static AptProfile,
     before: Option<Installed>,
     user_dir: PathBuf,
     operations: Vec<String>,
@@ -48,13 +93,10 @@ impl LinuxInstallCheck {
             _ => return Err("请选择 Fcitx5-Rime 或 IBus-Rime。".into()),
         };
         if !cfg!(target_os = "linux") {
-            return Err("此渠道需要 Ubuntu 24.04 的本机 APT 环境。".into());
+            return Err("此渠道需要已核验的 Linux APT 环境。".into());
         }
         let os = fs::read_to_string("/etc/os-release").map_err(|_| MANUAL)?;
-        if field(&os, "ID", '=') != Some("ubuntu") || field(&os, "VERSION_ID", '=') != Some("24.04")
-        {
-            return Err("当前仅核验 Ubuntu 24.04 官方 APT 渠道，请手动管理其他发行版。".into());
-        }
+        let channel = apt_profile(&os)?;
         let architecture = query("/usr/bin/dpkg", &["--print-architecture"])?;
         let architecture = architecture.trim();
         if !matches!(architecture, "amd64" | "arm64") {
@@ -62,8 +104,8 @@ impl LinuxInstallCheck {
         }
         let qualified = format!("{package}:{architecture}");
         let policy = query("/usr/bin/apt-cache", &["policy", &qualified])?;
-        let version = candidate(&policy).ok_or(MANUAL)?;
-        verify_indexes(&policy, &version, architecture)?;
+        let version = candidate(&policy, channel).ok_or(MANUAL)?;
+        verify_indexes(&policy, &version, architecture, channel)?;
         let selection = format!("{qualified}={version}");
         let simulation = query("/usr/bin/apt-get", &["-s", "install", "--", &selection])?;
         let operations = install_preview(&simulation, package, &version)?;
@@ -86,6 +128,7 @@ impl LinuxInstallCheck {
             framework,
             version,
             architecture: architecture.into(),
+            channel,
             before: installed(package)?,
             user_dir,
             operations,
@@ -108,7 +151,8 @@ impl LinuxInstallCheck {
     pub fn description(&self) -> String {
         let operations = self.preview_summary();
         format!(
-            "Ubuntu 24.04 官方 APT · {} {} · {} · 框架 {} · 软件包计划 {} · 用户资料 {}",
+            "{} · {} {} · {} · 框架 {} · 软件包计划 {} · 用户资料 {}",
+            self.channel.channel,
             self.package,
             self.version,
             self.architecture,
@@ -136,6 +180,10 @@ impl LinuxInstallCheck {
             "sudo apt-get install -- {}:{}={}",
             self.package, self.architecture, self.version
         )
+    }
+
+    pub fn guide_page(&self) -> &'static str {
+        self.channel.guide
     }
 
     pub fn cancel(&mut self) -> String {
@@ -175,10 +223,10 @@ impl LinuxInstallCheck {
     fn observe(&self) -> Result<(), String> {
         let qualified = format!("{}:{}", self.package, self.architecture);
         let policy = query("/usr/bin/apt-cache", &["policy", &qualified])?;
-        if candidate(&policy).as_deref() != Some(&self.version) {
+        if candidate(&policy, self.channel).as_deref() != Some(&self.version) {
             return Err("软件源或候选版本已变化，请重新生成计划。".into());
         }
-        verify_indexes(&policy, &self.version, &self.architecture)?;
+        verify_indexes(&policy, &self.version, &self.architecture, self.channel)?;
         let actual = installed(self.package)?;
         self.validate(actual.as_ref())?;
         let framework = installed(self.framework)?.ok_or("输入框架尚未完整安装。")?;
@@ -348,7 +396,7 @@ fn field<'a>(text: &'a str, name: &str, separator: char) -> Option<&'a str> {
     values.next().is_none().then_some(value)
 }
 
-fn candidate(policy: &str) -> Option<String> {
+fn candidate(policy: &str, profile: &AptProfile) -> Option<String> {
     let normalized = policy.lines().map(str::trim).collect::<Vec<_>>().join("\n");
     let version = field(&normalized, "Candidate", ':')?.to_owned();
     if !valid_version(&version) {
@@ -372,17 +420,17 @@ fn candidate(policy: &str) -> Option<String> {
             let origin = columns[1]
                 .strip_prefix("https://")
                 .or_else(|| columns[1].strip_prefix("http://"))?;
-            if !matches!(
-                origin,
-                "archive.ubuntu.com/ubuntu"
-                    | "security.ubuntu.com/ubuntu"
-                    | "ports.ubuntu.com/ubuntu-ports"
-            ) || !columns.get(2).is_some_and(|suite| {
-                matches!(
-                    suite.split('/').next(),
-                    Some("noble" | "noble-updates" | "noble-security" | "noble-backports")
-                )
-            }) {
+            let site_ok = profile.allow_any_site
+                || matches!(
+                    origin,
+                    "archive.ubuntu.com/ubuntu"
+                        | "security.ubuntu.com/ubuntu"
+                        | "ports.ubuntu.com/ubuntu-ports"
+                );
+            let suite_ok = columns.get(2).is_some_and(|suite| {
+                suite.split('/').next() == Some(profile.codename)
+            });
+            if !site_ok || !suite_ok {
                 return None;
             }
             source_seen = true;
@@ -399,19 +447,30 @@ fn valid_version(version: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b".+:~-".contains(&c))
 }
 
-fn verify_indexes(policy: &str, version: &str, architecture: &str) -> Result<(), String> {
+fn verify_indexes(
+    policy: &str,
+    version: &str,
+    architecture: &str,
+    profile: &AptProfile,
+) -> Result<(), String> {
     let indexes = query(
         "/usr/bin/apt-get",
         &["indextargets", "Identifier: Packages"],
     )?;
-    if indexes_match(&indexes, policy, version, architecture) {
+    if indexes_match(&indexes, policy, version, architecture, profile) {
         Ok(())
     } else {
         Err(MANUAL.into())
     }
 }
 
-fn indexes_match(indexes: &str, policy: &str, version: &str, architecture: &str) -> bool {
+fn indexes_match(
+    indexes: &str,
+    policy: &str,
+    version: &str,
+    architecture: &str,
+    profile: &AptProfile,
+) -> bool {
     let mut selected = false;
     let mut found = false;
     for line in policy.lines() {
@@ -428,12 +487,14 @@ fn indexes_match(indexes: &str, policy: &str, version: &str, architecture: &str)
             };
             let matches = indexes.split("\n\n").any(|stanza| {
                 field(stanza, "Site", ':') == Some(site)
-                    && field(stanza, "Suite", ':') == Some(suite)
+                    && (field(stanza, "Suite", ':') == Some(suite)
+                        || field(stanza, "Release", ':') == Some(suite))
                     && field(stanza, "Component", ':') == Some(component)
                     && field(stanza, "Architecture", ':') == Some(architecture)
-                    && field(stanza, "Origin", ':') == Some("Ubuntu")
-                    && field(stanza, "Label", ':') == Some("Ubuntu")
-                    && field(stanza, "Codename", ':') == Some("noble")
+                    && field(stanza, "Origin", ':') == Some(profile.origin)
+                    && field(stanza, "Label", ':') == Some(profile.label)
+                    && (field(stanza, "Codename", ':') == Some(profile.codename)
+                        || field(stanza, "Release", ':') == Some(profile.codename))
                     && field(stanza, "Trusted", ':') == Some("yes")
             });
             if !matches {
