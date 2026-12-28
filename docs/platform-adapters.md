@@ -1,6 +1,6 @@
 # 平台适配、能力检测与部署契约
 
-更新日期 2026-12-25。本文记录平台适配契约、固定版本源码证据和当前验证范围。配置字段见 [平台字段目录](catalogs/frontend-settings.md)。启动版本页与设置快捷键页的呈现契约见 [组件版本与常用快捷键](design/about.md)，配套 HTML v1.8。
+更新日期 2026-12-28。本文记录平台适配契约、固定版本源码证据和当前验证范围。配置字段见 [平台字段目录](catalogs/frontend-settings.md)。启动版本页与设置快捷键页的呈现契约见 [组件版本与常用快捷键](design/about.md)，配套 HTML v1.8。
 
 系统前端安装管理复用目标发现，按安装来源选择官方安装器、系统注册的卸载入口或发行版软件包渠道。安装结果、系统输入源及部署结果分别复检。各渠道权限、保留范围和启动页状态见 [前端安装管理与启动页](frontend-installation.md)。
 
@@ -74,7 +74,7 @@ Fcitx 路径见 [rimeengine.cpp:287–303](https://github.com/fcitx/fcitx5-rime/
 
 ### Fcitx5-rime
 
-优先使用会话 D-Bus 专用配置动作：服务 `org.fcitx.Fcitx5`，对象 `/controller`，接口 `org.fcitx.Fcitx.Controller1.SetConfig`，配置路径 `fcitx://config/addon/rime/deploy`，空配置负载。维护者提供的 qdbus 示例如下（仅接口说明，尚未进行本项目 Linux 实机验证）：
+优先使用会话 D-Bus 专用配置动作：服务 `org.fcitx.Fcitx5`，对象 `/controller`，接口 `org.fcitx.Fcitx.Controller1.SetConfig`，配置路径 `fcitx://config/addon/rime/deploy`，空配置负载。维护者提供的 qdbus 示例如下；应用适配器已在 Debian VPS 的私有 X11 会话验证，示例本身不是完成证据：
 
 ```text
 qdbus org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig fcitx://config/addon/rime/deploy ''
@@ -82,13 +82,15 @@ qdbus org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig fcitx:/
 
 `sync` 使用对应 `/sync` 路径。原生 Rust D-Bus 调用需按实时 introspection 验证签名，不能把 qdbus 命令参数的字符串形式直接当 wire 类型。
 
-Linux 工作台已接入显式部署。适配器冻结当前会话总线地址与唯一所有者，复核进程、启动标识、账户、挂载命名空间、已加载的 Rime 插件文件及用户目录。用户目录取目标进程实际使用的 `FCITX_DATA_HOME`、`XDG_DATA_HOME` 或 `HOME`。随后通过 introspection 核对 `sv` 入参和空返回值，向该唯一所有者发送空字符串 variant。签名差异、所有者变化、目录解析、总线失败和请求受理已覆盖夹具，Linux 真实会话仍待验证。[Controller 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/modules/dbus/dbusmodule.cpp#L425-L448)、[StandardPaths 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/lib/fcitx-utils/standardpath.cpp#L127-L130)
+Linux 工作台已接入显式部署。适配器冻结当前会话总线地址与唯一所有者，复核进程、启动标识、账户、挂载命名空间、已加载的 Rime 插件文件及用户目录。用户目录取目标进程实际使用的 `FCITX_DATA_HOME`、`XDG_DATA_HOME` 或 `HOME`。随后通过 introspection 核对 `sv` 入参和空返回值，向该唯一所有者发送空字符串 variant。签名差异、所有者变化、目录解析、总线失败和请求受理已覆盖夹具；Debian 13.8 的私有 X11 会话进一步通过完整实例绑定、包归属、专用部署和无总线拒绝验证，正式桌面范围仍按矩阵补验。[Controller 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/modules/dbus/dbusmodule.cpp#L425-L448)、[StandardPaths 实现](https://github.com/fcitx/fcitx5/blob/bb831a7d19bfee235f6c824d319b66c88ef39a27/src/lib/fcitx-utils/standardpath.cpp#L127-L130)
 
-`fcitx5-remote -r` 的配置重读不能等同 Rime 重新部署；源码 `reloadConfig()` 只读取 `conf/rime.conf` 并更新插件配置，`setSubConfig("deploy")` 才触发部署。依据：[官方 D-Bus 文档](https://fcitx-im.org/wiki/DBus_Interface)、[维护者说明](https://github.com/fcitx/fcitx5-rime/issues/142#issuecomment-3348728640)、[rimeengine.cpp:357–368](https://github.com/fcitx/fcitx5-rime/blob/6ba1fa41f281b89f8b2e5596816af5bba6171c3c/src/rimeengine.cpp#L357)。D-Bus 调用返回同样只证明动作受理；部署通知在插件进程内，跨进程完成检测仍需实测协议或产物/日志证据。
+`fcitx5-remote -r` 的配置重读不能等同专用部署动作。核对 5.1.10 修订 `9155bf3ffc5bb42460d87303332d0cf5b8481ecc`：`reloadConfig()` 读取 `conf/rime.conf` 后进入 `updateConfig()`，后者会 finalize 并调用 `rimeStart(false)`；`setSubConfig("deploy")` 则进入 `rimeStart(true)`。因此重读也可能改变编译产物，不能把产物变化直接归因于专用部署，更不能以重读替代部署和完成证据。[初始化与专用动作](https://github.com/fcitx/fcitx5-rime/blob/9155bf3ffc5bb42460d87303332d0cf5b8481ecc/src/rimeengine.cpp#L310-L387) · [重读入口](https://github.com/fcitx/fcitx5-rime/blob/9155bf3ffc5bb42460d87303332d0cf5b8481ecc/src/rimeengine.cpp#L640-L644) · [官方 D-Bus 文档](https://fcitx-im.org/wiki/DBus_Interface)。D-Bus 调用返回同样只证明动作受理；部署通知在插件进程内，跨进程完成检测仍需实测协议或产物/日志证据。
 
 ### IBus-Rime
 
-源码提供 IBus 菜单属性 `deploy`：停止 Rime、以 full_check 重启、刷新引擎。**尚未核对到稳定、面向外部管理 GUI 的部署 CLI 契约**；首版降级为明确提示通过 IBus-Rime 菜单部署。不能发明 `ibus-rime --deploy`，也不能把重启整个 IBus 守护进程当无副作用的部署方式。通过 IBus 输入上下文 `PropertyActivate` 自动化是否能可靠定位目标实例，应另行验证后再启用。
+源码提供 IBus 菜单属性 `deploy`：停止 Rime、以 full_check 重启、刷新引擎。**尚未核对到稳定、面向外部管理 GUI 的部署 CLI 契约**；首版降级为明确提示通过 IBus-Rime 菜单部署。不能发明 `ibus-rime --deploy`，也不能把重启整个 IBus 守护进程当无副作用的部署方式。私有 IBus 输入上下文的 `PropertyActivate` 已用于隔离验证，工作台仍保留手动菜单入口，真实桌面实例定位与鼠标操作需另行验收。
+
+Linux 隔离验证脚本通过私有 IBus 输入上下文的 `PropertyActivate("deploy", …)` 进入菜单同一 handler，已通过部署、配置值及中文协议提交核对；这不等于人工点击真实桌面菜单，也未将此入口开放为工作台的外部部署契约。IBus 1.5.32 默认全局引擎模式下，驱动仅在本次私有总线上调用 `bus.set_global_engine("rime")`，不切换真实用户会话。[隔离环境与复现步骤](validation/linux-mira.md#原生-linux-隔离会话复验)
 
 证据：[rime_engine.c:565–584](https://github.com/rime/ibus-rime/blob/57fba74724611b3c21e36656123fb62cf10b759c/rime_engine.c#L565)。
 
@@ -140,7 +142,7 @@ Squirrel 原生引擎不能以下载到用户 Rime 目录的方式任意替换�
 
 ## 未验证事项与验收基线
 
-鼠须管已在 macOS 用所选安装包工具验证配置读取、修改与隔离恢复。IBus 增加单字段试编译、事务保存和恢复接口，实际菜单生效与原生输入仍待 Linux 会话验证。鼠须管真实运行态、Windows 和 Linux 联调、首次支持版本、发行版补丁、D-Bus 完成观察及沙盒授权仍待验证。
+鼠须管已在 macOS 用所选安装包工具验证配置读取、修改与隔离恢复。Debian 13.8 VPS 的私有 X11 会话已验证 Fcitx5 实例绑定、包归属、重读与专用部署差异、受理后编译失败和恢复，以及 IBus 布尔编辑、继承、菜单同 handler、中文提交、冲突与只读拒绝、事务恢复及 `.userdb` 哨兵保留。真实 Slint 窗口也完成空测试字段到“你好”的 XIM 提交，草稿与任务状态不变，另有 10 个布局宽度/主题场景和 Esc 焦点修复回归。[本轮证据与边界](validation/m5.md#2026-12-28-debian-vps-隔离-x11-复验)。IBus 鼠标手动菜单、物理候选窗、Wayland/COSMIC、多屏高 DPI、鼠须管真实运行态及沙盒授权仍待验证；Windows 实机暂缓。这些隔离结果不构成全部 Linux 桌面或最低支持版本承诺。
 
 组件版本页另行验收目标切换、版本未知、刷新失败、包版本与运行态版本不同、模块无独立版本、草稿按键未显示及生效待确认提示。
 

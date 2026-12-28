@@ -365,6 +365,14 @@ fn check_startup_and_preferences(window: &WorkbenchWindow, directory: &std::path
         theme,
         "重新打开丢弃上次偏好草稿"
     );
+    window.invoke_select_settings_tab(1);
+    key(window, Key::Escape);
+    assert!(
+        !window.get_dialog_open(),
+        "快捷键页的 Esc 同样关闭整个设置窗口"
+    );
+    assert_eq!(window.get_theme_preference(), theme);
+    click(window, 28.0, height - 62.0);
     window.invoke_choose_theme_draft(draft);
     window.invoke_show_startup_versions();
     assert!(!window.get_dialog_open());

@@ -11,7 +11,7 @@
 | [M2 桌面工作台](../openspec/changes/m2-build-desktop-shell/proposal.md) | [窗口与组件](../openspec/changes/m2-build-desktop-shell/tasks.md) | 五项导航、共用控件、日夜主题、部署状态和至少一个真实桌面的中文组合输入通过 | [macOS 阶段已验收](validation/m2.md) |
 | [M3 配置功能](../openspec/changes/m3-implement-settings/proposal.md) | [配置与交互](../openspec/changes/m3-implement-settings/tasks.md) | 目录、作用域、复杂编辑器、自动部署、关于、备份与恢复联验，使用可控部署结果 | [隔离阶段已验收](validation/m3.md) |
 | [M4 资源管理](../openspec/changes/archive/2026-12-25-m4-manage-resources/proposal.md) | [方案、词库与扩展](../openspec/changes/archive/2026-12-25-m4-manage-resources/tasks.md) | 安装、启用、词库交换和移除可复现，失败可恢复，保护共享和手改文件 | [14/14 · 隔离验收通过，真实前端联验交 M5](validation/m4.md) |
-| [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | [鼠须管与 IBus 单字段编辑／恢复已接入，Linux 部署运行态待联验](validation/m5.md) |
+| [M5 平台适配](../openspec/changes/m5-integrate-frontends/proposal.md) | [四前端联调](../openspec/changes/m5-integrate-frontends/tasks.md) | 四前端分别完成发现、修改、保存、部署、生效核对与恢复，三平台实测中文输入和权限 | [5/15 · Debian 隔离 X11 的 Fcitx5 部署、IBus 编辑恢复与 Slint 中文输入通过](validation/m5.md#2026-12-28-debian-vps-隔离-x11-复验)，IBus 鼠标菜单、真实桌面矩阵仍待验收，Windows 暂缓 |
 | [F1–F5 前端安装与启动页](../openspec/changes/manage-frontend-installations/proposal.md) | [按阶段实施](../openspec/changes/manage-frontend-installations/tasks.md) | 当前系统前端安装与保留资料的卸载；从无安装到可部署、可输入的分步骤证据 | F1 渠道与计划完成；交接、卸载复检及启动页已接入，真实生命周期见 [验收记录](validation/frontend-installation.md) |
 | [S1–S5 多端同步](../openspec/changes/add-multi-device-sync/proposal.md) | [按阶段实施](../openspec/changes/add-multi-device-sync/tasks.md) | 左下角独立「同步」入口。先验证本地合并、限定范围覆盖和恢复，再验证同步文件夹、WebDAV 与学习词库 | [业务规则与验收范围](multi-device-sync.md)已整理，待实施 |
 | [M6 发布准备](../openspec/changes/m6-prepare-release/proposal.md) | [候选包验收](../openspec/changes/m6-prepare-release/tasks.md) | 对照 A01–A22 验证安装、升级、卸载、回归、许可与性能，产出本地候选包及结论 | [3/14 · 矩阵、性能预算及交付范围决策完成](validation/m6.md)，候选包实施和验收待 M5/F5 证据 |
@@ -55,10 +55,10 @@ S1 使用 M1–M4 已验收的配置事务与隔离样本，可与 M5 的实机�
 
 ## 原生技术验证
 
-- [ ] **N01 · M2 → M5** 在 Slint 测试中文预编辑、选词、候选窗跟随、字体回退、高 DPI 和多屏切换。先记录一个真实桌面，再补齐三平台及 Linux 各会话实测。 [M2 实测记录](validation/m2.md)
+- [ ] **N01 · M2 → M5** 在 Slint 测试中文预编辑、选词、候选窗跟随、字体回退、高 DPI 和多屏切换。已有 macOS 桌面记录及 Debian Xvfb 私有 X11 的 Slint 中文提交、布局与 Esc 焦点回归；物理候选窗、Wayland/COSMIC、多屏高 DPI 及 Windows 仍待验证。 [M2 实测记录](validation/m2.md) · [Linux 隔离记录](validation/m5.md#2026-12-28-debian-vps-隔离-x11-复验)
 - [x] **N02 · M1** 证明 YAML 最小修改保留注释、未知字段、顺序、引号和换行。覆盖新增、删除覆盖、文件并发变更与写入中断。 [验收记录](validation/m1.md)
 - [x] **N03 · M1** 用兼容引擎对照编译 `__include`、`__patch`、列表追加及位置操作。试编译失败不得污染原目录、同步目录或学习库。 [验收记录](validation/m1.md)
-- [ ] **N04 · M5** 分别实测 Squirrel、Weasel、Fcitx5-Rime、IBus-Rime 的部署触发、结果判断与恢复，明确已请求、成功、失败及待确认的证据差异。
+- [ ] **N04 · M5** 分别实测 Squirrel、Weasel、Fcitx5-Rime、IBus-Rime 的部署触发、结果判断与恢复，明确已请求、成功、失败及待确认的证据差异。Debian 隔离 X11 已验证 Fcitx5 专用部署、受理后编译失败及恢复，IBus 菜单同 handler 与编辑恢复；IBus 鼠标手动菜单及其余平台会话证据仍待补齐。
 - [ ] **N05 · M5 → M6** 核实 macOS 目录授权、撤销授权、辅助程序与签名，复测选定分发渠道的权限及签名、公证要求。
 - [ ] **N06 · M0 → M6** 从引入依赖起记录版本与许可。按实际分发物核对 Slint、原生库、脚本、字体、词库和模型的分发条件与必要声明。
 

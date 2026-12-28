@@ -16,3 +16,7 @@ slint-build.workspace = true
 [[test]]
 name = "native_layout"
 harness = false
+
+[[test]]
+name = "linux_native_input"
+harness = false

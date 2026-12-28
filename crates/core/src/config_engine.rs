@@ -292,7 +292,8 @@ fn validate_sources(
         for token in content.split_whitespace() {
             let token = token.trim_start_matches(['\'', '"', '[', '{']);
             if token.starts_with('/')
-                || token.starts_with('~')
+                // 独立的 ~ 是 YAML 空值；~/ 与 ~user 仍按外部路径拒绝。
+                || (token.starts_with('~') && token != "~")
                 || token.starts_with('\\')
                 || (token.len() > 2
                     && token.as_bytes()[1] == b':'
@@ -345,6 +346,22 @@ mod tests {
         let mut input = sources();
         input.insert("../escape.yaml".into(), "x: 1".into());
         assert!(validate_sources(&input, "synthetic").is_err());
+    }
+    #[test]
+    fn yaml_null_is_not_a_home_directory_reference() {
+        let mut input = sources();
+        input.insert(
+            "ibus_rime.yaml".into(),
+            "style:\n  inline_preedit: true\n  color_scheme: ~\n".into(),
+        );
+        assert!(validate_sources(&input, "synthetic").is_ok());
+        for value in ["~/outside", "~another-user/outside"] {
+            input.insert("ibus_rime.yaml".into(), format!("color_scheme: {value}\n"));
+            assert!(matches!(
+                validate_sources(&input, "synthetic"),
+                Err(EngineError::UnsafeSource)
+            ));
+        }
     }
     #[test]
     fn real_compiler_if_explicitly_provided() {

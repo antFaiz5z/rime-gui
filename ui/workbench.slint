@@ -369,7 +369,12 @@ export component WorkbenchWindow inherits Window {
     out property <int> settings-tab-index: root.settings-tab;
     out property <bool> startup-versions-visible: root.startup-open && root.startup-tab == 1;
     public function select-settings-tab(index: int) {
-        if index == 0 || index == 1 { root.settings-tab = index; }
+        if index == 0 || index == 1 {
+            root.settings-tab = index;
+            // 切页会隐藏原控件，焦点应留在始终可见的页签上。
+            if index == 0 { settings-preferences-tab.focus(); }
+            else { settings-shortcuts-tab.focus(); }
+        }
     }
     public function choose-theme-draft(index: int) {
         if index >= 0 && index <= 2 { root.theme-draft = index; }
@@ -1255,8 +1260,8 @@ export component WorkbenchWindow inherits Window {
                 spacing: 10px;
                 Text { text: "设置"; color: Theme.text; font-size: 18px; font-weight: 600; }
                 HorizontalLayout {
-                    WorkbenchButton { label: "偏好设置"; selected: root.settings-tab == 0; clicked => { root.select-settings-tab(0); } }
-                    WorkbenchButton { label: "常用快捷键"; selected: root.settings-tab == 1; clicked => { root.select-settings-tab(1); } }
+                    settings-preferences-tab := WorkbenchButton { label: "偏好设置"; selected: root.settings-tab == 0; clicked => { root.select-settings-tab(0); } }
+                    settings-shortcuts-tab := WorkbenchButton { label: "常用快捷键"; selected: root.settings-tab == 1; clicked => { root.select-settings-tab(1); } }
                 }
                 VerticalLayout {
                     visible: root.settings-tab == 0;

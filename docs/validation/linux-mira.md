@@ -61,6 +61,31 @@ cargo test --workspace --locked'
 
 上述发行准备快照的远端复验已完成：206 项 Rust 测试、10 项 Python 测试及严格 Clippy 通过，锁文件摘要不变。Clippy 日志以 `Finished dev profile` 结束，耗时 11 分 07 秒，复查时已无 Cargo 进程。结果仅覆盖 `178c04b` 基线及 `fa7f5fc` 准备工作对应的 230 个文件，不覆盖后续 `97dbfaf` 的 IBus 编辑功能，也不构成 Linux 桌面验收。本地验证通过即可继续开发，不等待远程或 GitHub Actions。
 
+## 原生 Linux 隔离会话复验
+
+后续前端会话验证使用 `86c1118` 基线的新独立工作树，另同步本轮测试脚本和源码改动；它与前述 `178c04b` 的 230 文件快照分开记录，旧测试数量和 Clippy 结论不能用于证明新工作树通过。Windows 实机验证暂缓。
+
+本轮使用同一 Debian 13.8 amd64 VPS、普通 `mira` 账号；原生包环境为 Fcitx5 框架 5.1.12、Rime 插件 5.1.10-2，IBus 框架 1.5.32、Rime 插件 1.5.1-3，librime 1.13.1+dfsg1-1。系统包由管理员安装，测试进程保持普通用户权限，不把包已安装写成测试通过。除前述编译依赖外，会话复现依赖可按下列方式安装；`gdbus` 来自 `libglib2.0-bin`，`xvfb-run` 需要 `xauth`，Python 驱动需要 GI 及 IBus typelib：
+
+```sh
+apt-get install --no-install-recommends \
+  dbus-x11 xvfb xauth libglib2.0-bin python3-gi gir1.2-ibus-1.0 \
+  fcitx5 fcitx5-rime ibus ibus-rime librime-bin rime-data-luna-pinyin
+```
+
+在新工作树中分别执行，命令也可通过前述 `spaces run` 调用，外层限时应留出脚本清理时间：
+
+```sh
+sh docs/validation/run-linux-sessions.sh ibus
+sh docs/validation/run-linux-sessions.sh fcitx5
+sh docs/validation/run-linux-sessions.sh layout
+sh docs/validation/run-linux-sessions.sh native-input
+```
+
+脚本先在稳定工具环境构建并从 Cargo JSON 选取唯一测试程序，再要求 Linux 普通账号，在一次性 `HOME`、XDG 数据/配置/状态/缓存/运行目录内启动独立 D-Bus 与禁用 TCP 监听的 Xvfb。每次会话限时 300 秒，原生输入另限 25 秒。退出时停止本次守护进程、移除临时目录；日志保存到忽略目录 `work/linux-validation/<场景>`，也可通过 `RIME_GUI_LINUX_EVIDENCE_DIR` 指定证据目录。复用 Cargo/Rust 缓存不代表复用用户输入法配置。原生输入还需 `xdotool`，字体检查使用 `fonts-noto-cjk`。
+
+IBus 驱动调用隔离输入上下文的 `PropertyActivate("deploy", …)`，进入前端菜单同一 handler，不是鼠标点击菜单验收。IBus 1.5.32 默认全局引擎模式下，仅在私有总线上使用 `bus.set_global_engine("rime")`。协议层中文提交与 Slint 原生窗口输入、候选窗和焦点分别记录，前者不能替代后者；Xvfb 也不能替代真实桌面的 Wayland/COSMIC 和高 DPI 验收。实际通过情况及发现修复见 [M5 记录](m5.md#2026-12-28-debian-vps-隔离-x11-复验)。
+
 ## 数据和清理
 
 保留独立源码目录以供后续复验，测试输出放在其忽略的 `work/m6-validation` 中。下载的安装脚本和短时合成采样文件在完成后移除；需要保存的日志先归纳脱敏结果，禁止上传原始进程参数或身份令牌。Rust/Cargo 缓存属于后续验证环境，不混入分发包。无界面测试通过后仍不能勾选原生输入、候选窗、X11/Wayland/COSMIC、签名或完整安装生命周期。
