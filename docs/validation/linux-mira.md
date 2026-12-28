@@ -59,6 +59,8 @@ cargo test --workspace --locked'
 
 另运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、Python 采样器测试及文档检查，并比较构建前后的 `Cargo.lock` 摘要。依赖下载的代理只传给相关命令，不写进共享仓库；2 核服务器以一个构建任务控制内存峰值，开发构建耗时不纳入桌面性能预算。
 
+上述发行准备快照的远端复验已完成：206 项 Rust 测试、10 项 Python 测试及严格 Clippy 通过，锁文件摘要不变。Clippy 日志以 `Finished dev profile` 结束，耗时 11 分 07 秒，复查时已无 Cargo 进程。结果仅覆盖 `178c04b` 基线及 `fa7f5fc` 准备工作对应的 230 个文件，不覆盖后续 `97dbfaf` 的 IBus 编辑功能，也不构成 Linux 桌面验收。本地验证通过即可继续开发，不等待远程或 GitHub Actions。
+
 ## 数据和清理
 
 保留独立源码目录以供后续复验，测试输出放在其忽略的 `work/m6-validation` 中。下载的安装脚本和短时合成采样文件在完成后移除；需要保存的日志先归纳脱敏结果，禁止上传原始进程参数或身份令牌。Rust/Cargo 缓存属于后续验证环境，不混入分发包。无界面测试通过后仍不能勾选原生输入、候选窗、X11/Wayland/COSMIC、签名或完整安装生命周期。

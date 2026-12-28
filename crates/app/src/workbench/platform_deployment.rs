@@ -28,7 +28,7 @@ pub(super) struct State {
 }
 
 impl State {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn active_for_test() -> Self {
         Self {
             busy: true,
